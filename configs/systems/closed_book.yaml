@@ -1,0 +1,4 @@
+name: closed_book
+type: closed_book
+prompt: closed_book.md
+max_steps: 1

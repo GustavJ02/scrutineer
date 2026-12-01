@@ -1,0 +1,5 @@
+name: single
+type: single
+prompt: single.md
+max_steps: 12
+tools: [search_rules, get_rule, follow_refs]
