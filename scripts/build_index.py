@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rulebook PDF -> data/rulebook.db (+ data/extraction_report.md).
 
-Phase 1a: extraction only. Embedding is added by the retrieval module (``--embed``).
+Extraction, then embedding (skip with --no-embed).
 """
 
 from __future__ import annotations
@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import subprocess
 from pathlib import Path
+
+import yaml
 
 from scrutineer.rulebook.parser import parse_pdf
 from scrutineer.rulebook.report import analyse, render_markdown, summary
@@ -22,6 +24,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pdf", type=Path, default=ROOT / "data" / "FS_Rules_2027_v1.1.pdf")
     ap.add_argument("--db", type=Path, default=ROOT / "data" / "rulebook.db")
+    ap.add_argument("--retrieval", type=Path, default=ROOT / "configs" / "retrieval" / "default.yaml")
+    ap.add_argument("--no-embed", action="store_true", help="extraction only (no torch needed)")
     ap.add_argument("--report", type=Path, default=ROOT / "data" / "extraction_report.md")
     args = ap.parse_args()
     if not args.pdf.exists():
@@ -36,13 +40,17 @@ def main() -> None:
         "extractor": ver,
     }
     write_db(rb, args.db, meta)
-    count_tokens = None
-    try:  # token counting needs the (optional) embed extra
+    embedder = None
+    if not args.no_embed:
         from scrutineer.retrieval.embeddings import E5Embedder
+        from scrutineer.retrieval.index import embed_rules
+        from scrutineer.retrieval.settings import RetrievalSettings
 
-        count_tokens = E5Embedder.default().count_tokens
-    except Exception:
-        pass
+        settings = RetrievalSettings(**yaml.safe_load(args.retrieval.read_text()))
+        embedder = E5Embedder(settings)
+        n = embed_rules(args.db, embedder, settings, embedder.versions())
+        print(f"embedded {n} rules with {settings.embedding_model}@{settings.embedding_revision[:8]}")
+    count_tokens = embedder.count_tokens if embedder else None
     a = analyse(rb, count_tokens)
     args.report.write_text(render_markdown(rb, a, meta))
     print(summary(a))

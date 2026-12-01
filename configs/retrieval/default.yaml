@@ -1,0 +1,12 @@
+# Shared by every setup and model. Change it and the config hash changes.
+embedding_model: intfloat/e5-base-v2
+embedding_revision: f52bf8ec8c7124536f0efb74aca902b2995e5bcd
+query_prefix: "query: "
+passage_prefix: "passage: "
+device: cpu            # CPU everywhere keeps embeddings identical across machines
+max_seq_length: 512
+dense_top_n: 50
+bm25_top_n: 50
+rrf_k: 60
+default_k: 5
+max_k: 10
