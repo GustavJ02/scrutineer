@@ -178,9 +178,10 @@ def test_not_specified_definition_shared_by_prompt() -> None:
     from scrutineer.verdicts import DEFINITIONS
 
     text = DEFINITIONS[Verdict.NOT_SPECIFIED]
-    assert "every rule that governs it is satisfied" in DEFINITIONS[Verdict.ALLOWED]
+    assert "no rule forbids it and every applicable rule is satisfied" in DEFINITIONS[Verdict.ALLOWED]
     assert "A 3.5.1" in DEFINITIONS[Verdict.NOT_ALLOWED]
-    assert "no rule governs the matter" in text and "A 3.1.3-3.1.4" in text
+    assert "the rules do not settle it" in text and "ambiguous" in text and "rules conflict" in text
+    assert "A 3.1.3-3.1.4" in text and "intent" in text
     for name in ("closed_book.md", "single.md"):
         assert text in load_prompt(name)
 

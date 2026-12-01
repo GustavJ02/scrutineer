@@ -13,11 +13,11 @@ class Verdict(StrEnum):
 
 
 DEFINITIONS: dict[Verdict, str] = {
-    Verdict.ALLOWED: "the rules explicitly permit it, or every rule that governs it is satisfied",
-    Verdict.NOT_ALLOWED: "a rule forbids it, or a governing rule (or its intent, A 3.5.1) is violated",
+    Verdict.ALLOWED: "the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied",
+    Verdict.NOT_ALLOWED: "a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated",
     Verdict.NOT_SPECIFIED: (
-        "no rule governs the matter; a definite answer needs an official interpretation, the FAQs or the "
-        "Event Handbook (A 3.1.3-3.1.4, A 3.6)"
+        "the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a rule's "
+        "intent or an official interpretation (A 3.1.3-3.1.4, A 3.6)"
     ),
     Verdict.NOT_APPLICABLE: "the question asks for a value or fact (a lookup), not a yes/no judgement",
 }

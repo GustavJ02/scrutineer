@@ -22,9 +22,10 @@ Check that
 4. the verdict is the right one under these definitions:
 {{VERDICTS}}
 
-Use "not_specified" when {{NOT_SPECIFIED}}. So a "not_specified" verdict is wrong if a rule you can read governs
-the matter, and a definite verdict is wrong if no rule governs it. A design is "allowed" only if every rule that
-governs it is satisfied, and "not_allowed" if one is violated, including its intent (A 3.5.1).
+Use "not_specified" when {{NOT_SPECIFIED}}. So a "not_specified" verdict is wrong if the rules you can read do settle
+the question, and a definite verdict is wrong if they do not (ambiguous wording, conflicting rules, or an answer that
+depends on a rule's intent). A design is "allowed" if no rule forbids it and every applicable rule is satisfied, and
+"not_allowed" if an applicable rule is violated, including its intent (A 3.5.1).
 
 Accept the answer if it is supported by the rule text, even if you would word it differently, cite more rules or add
 more detail. Reject only when you can name a concrete problem: say which rule id(s) and what the rule text says that
