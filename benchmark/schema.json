@@ -112,6 +112,14 @@
       "title": "Gold Answer",
       "type": "string"
     },
+    "accepted_answers": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Accepted Answers",
+      "type": "array"
+    },
     "gold_rule_ids": {
       "default": [],
       "items": {

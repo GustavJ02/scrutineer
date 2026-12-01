@@ -231,3 +231,21 @@ def test_both_prompts_share_not_specified_guidance_and_differ_only_in_tool_lines
     # Rule-id explanation (incl. the vehicle-class note) and the whole answer block are identical.
     assert any("EV ONLY" in p for p in cb) and cb[1] == single[1]
     assert cb[cb.index(cb_ns) + 1 :] == single[single.index(single_ns) + 1 :]  # the whole answer block
+
+
+def test_accepted_answers_exact_match_and_validation() -> None:
+    assert exact_match("0.5 in", "12.7 mm", ["0.5 in", "0.5 inch"])
+    assert exact_match("12,7 millimetres", "12.7 mm", ["0.5 in"])
+    assert not exact_match("13 mm", "12.7 mm", ["0.5 in"])
+    assert not exact_match("", "", [""]) and not exact_match("", "12 mm", [])  # empty never matches
+    assert contains_match("About 0.5 inch, i.e. thin.", "12.7 mm", ["0.5 inch"])
+    qa = q(tier=1, gold_verdict=None, gold_answer="12.7 mm", accepted_answers=["0.5 in"])
+    assert qa.accepted_answers == ["0.5 in"]
+    with pytest.raises(ValueError, match="tier-1"):
+        q(tier=2, accepted_answers=["x"])
+    res = make_result([ToolCall("s", "submit_answer", {"verdict": "not_applicable", "answer": "Half an inch.",
+                                                       "short_answer": "0.5 in", "cited_rule_ids": []})])
+    sc = score_run(qa, res, repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={})
+    assert sc.em and sc.contains
+    plain = q(tier=1, gold_verdict=None, gold_answer="12.7 mm")
+    assert not score_run(plain, res, repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={}).em

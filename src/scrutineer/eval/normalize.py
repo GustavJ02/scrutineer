@@ -45,11 +45,17 @@ def normalize_answer(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def exact_match(pred: str, gold: str) -> bool:
-    return normalize_answer(pred) == normalize_answer(gold)
+def exact_match(pred: str, gold: str, accepted: list[str] | None = None) -> bool:
+    """Normalised ``pred`` equals the normalised gold answer or any accepted alternative."""
+    p = normalize_answer(pred)
+    return bool(p) and any(p == normalize_answer(g) for g in [gold, *(accepted or [])])
 
 
-def contains_match(pred: str, gold: str) -> bool:
-    """The normalised gold value appears as whole tokens inside the normalised prediction."""
-    g, p = normalize_answer(gold), normalize_answer(pred)
-    return bool(g) and re.search(rf"(?<![\w.]){re.escape(g)}(?![\w.])", p) is not None
+def contains_match(pred: str, gold: str, accepted: list[str] | None = None) -> bool:
+    """A normalised gold (or accepted) value appears as whole tokens inside the normalised prediction."""
+    p = normalize_answer(pred)
+    for ref in [gold, *(accepted or [])]:
+        g = normalize_answer(ref)
+        if g and re.search(rf"(?<![\w.]){re.escape(g)}(?![\w.])", p):
+            return True
+    return False

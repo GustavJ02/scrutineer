@@ -13,6 +13,7 @@ rules by id and paraphrase gold answers.
 | `question`, `scenario` | the question; optional scenario text shown to the model |
 | `gold_verdict` | `allowed` \| `not_allowed` \| `not_specified`; `null` for tier 1 |
 | `gold_answer` | tier 1: a short checkable value (e.g. `2.0 mm`); tiers 2-4: a one or two sentence paraphrase |
+| `accepted_answers` | optional, tier 1 only: other correct short answers (e.g. `["0.5 in"]` for `12.7 mm`); exact match passes for the gold answer or any of them |
 | `gold_rule_ids` | the rules needed to justify the verdict, e.g. `["T 11.8.3"]`; may be empty only for `not_specified` |
 | `rulebook_version` | `FS-2027-v1.1` |
 | `changed_direct` | derived: a gold rule itself is in the rulebook changelog |

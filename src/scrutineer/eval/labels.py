@@ -186,7 +186,7 @@ def agreement(questions: list[Question], by: str) -> Agreement:
         if q.tier >= 2 and lab.verdict is not None and q.gold_verdict is not None:
             a.verdict_pairs.append((q.id, q.gold_verdict, lab.verdict))
         if q.tier == 1 and lab.short_answer:
-            a.tier1.append((q.id, q.gold_answer, lab.short_answer, exact_match(lab.short_answer, q.gold_answer)))
+            a.tier1.append((q.id, q.gold_answer, lab.short_answer, exact_match(lab.short_answer, q.gold_answer, q.accepted_answers)))
         if lab.rule_ids is not None:
             a.ids.append((q.id, q.gold_rule_ids, lab.rule_ids))
     return a

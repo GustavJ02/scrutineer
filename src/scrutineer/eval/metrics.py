@@ -119,8 +119,8 @@ def score_run(
     if result.has_retrieval and q.gold_rule_ids:  # undefined without gold rules
         s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
     if q.tier == 1:
-        # Primary: exact match of the normalised short_answer. Secondary: the gold value appears in either field.
-        s.em = bool(ans) and exact_match(ans.short_answer, q.gold_answer)
-        s.contains = bool(ans) and (contains_match(ans.short_answer, q.gold_answer)
-                                    or contains_match(ans.answer, q.gold_answer))
+        # Primary: exact match of the normalised short_answer against the gold or any accepted answer. Secondary: the gold value appears in either field.
+        s.em = bool(ans) and exact_match(ans.short_answer, q.gold_answer, q.accepted_answers)
+        s.contains = bool(ans) and (contains_match(ans.short_answer, q.gold_answer, q.accepted_answers)
+                                    or contains_match(ans.answer, q.gold_answer, q.accepted_answers))
     return s
