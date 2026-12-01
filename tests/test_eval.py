@@ -252,3 +252,19 @@ def test_accepted_answers_exact_match_and_validation() -> None:
     assert sc.em and sc.contains
     plain = q(tier=1, gold_verdict=None, gold_answer="12.7 mm")
     assert not score_run(plain, res, repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={}).em
+
+
+def test_orchestrator_experiments_default_to_a_concurrency_that_keeps_the_peak_low() -> None:
+    from scrutineer.config import ROOT as REPO
+    from scrutineer.config import load_yaml
+    from scrutineer.eval.runner import ExperimentConfig, peak_simultaneous_calls
+
+    for model in ("haiku", "sonnet"):
+        orch = ExperimentConfig(**load_yaml(REPO / "configs" / "experiments" / f"seed_single_orchestrator_{model}.yaml"))
+        plain = ExperimentConfig(**load_yaml(REPO / "configs" / "experiments" / f"seed_single_{model}.yaml"))
+        assert orch.concurrency == 1 and peak_simultaneous_calls(orch) == 4  # 4 specialists at once
+        assert peak_simultaneous_calls(plain) == plain.concurrency == 4  # same peak as the other setups
+    over = orch.model_copy(update={"concurrency": 3})
+    assert peak_simultaneous_calls(over) == 12
+    seq = orch.model_copy(update={"overrides": {"system": {"parallel_specialists": False}}, "concurrency": 3})
+    assert peak_simultaneous_calls(seq) == 3

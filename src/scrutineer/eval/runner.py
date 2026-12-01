@@ -100,6 +100,14 @@ def resolve(exp: ExperimentConfig, index: RuleIndex, system_prompt: str,
     }
 
 
+def peak_simultaneous_calls(exp: ExperimentConfig) -> int:
+    """Questions in flight times the LLM calls one question can have in flight: an orchestrator question runs up to
+    ``max_parts`` specialists at once (when they are concurrent), every other setup makes one call at a time."""
+    cfg = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
+    per_question = cfg.max_parts if cfg.type == "single_orchestrator" and cfg.parallel_specialists else 1
+    return max(1, exp.concurrency) * per_question
+
+
 def _failed_result(msg: str) -> RunResult:
     return RunResult(AgentRun(error=msg, stop="error"), [], [])
 
@@ -122,10 +130,12 @@ def run_experiment(
         exp.repeats = repeats
     questions = select_questions(exp)
     n_tasks = len(questions) * exp.repeats
+    peak = peak_simultaneous_calls(exp)
     if dry_run:
         print(f"{exp.name}: {len(questions)} questions x {exp.repeats} repeats = {n_tasks} runs "
-              f"(model {exp.model}, system {exp.system}); no API calls made")
+              f"(model {exp.model}, system {exp.system}); peak simultaneous API calls ~ {peak}; no API calls made")
         return None
+    print(f"{exp.name}: peak simultaneous API calls ~ {peak} (concurrency {exp.concurrency})")
 
     settings = RetrievalSettings(**load_named("retrieval", exp.retrieval, exp.overrides.get("retrieval")))
     index = index or build_index(settings, ROOT / "data" / "rulebook.db")

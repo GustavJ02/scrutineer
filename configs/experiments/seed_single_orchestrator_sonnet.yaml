@@ -5,6 +5,9 @@ retrieval: default
 benchmark: [benchmark/questions/seed.jsonl]
 statuses: null          # seed questions are drafts; use [verified] for the real study
 repeats: 3
-concurrency: 4
+# Runner concurrency counts questions in flight, and each orchestrator question runs up to max_parts (4) specialists
+# at once, so concurrency 1 keeps the peak at 4 simultaneous API calls, the same as the other setups at concurrency 4.
+# Raise it only if your rate limits allow concurrency x max_parts simultaneous calls.
+concurrency: 1
 budget_usd: 5.0
 overrides: {}
