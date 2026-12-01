@@ -75,7 +75,13 @@ python scripts/analyze.py runs/<run_id>
   specialist phase and merger, and `specialists_sum_s` is what running them one after another would have taken
   (`llm_latency_s` stays the sum over LLM calls and exceeds wall time when they overlap). Logged per question: the
   routing, each specialist's answer, retrieved rules, time and tokens, the merge, and the overlap of the specialists'
-  retrieved rules. Metrics: parts selected per question, retrieval overlap (the share of retrieved rules that more than
+  retrieved rules. A specialist's `submit_answer` has an explicit `relevant_rules_found` flag. With `false` (its part
+  has nothing relevant, even after following cross-references) it gives no verdict, and the merger treats the report
+  as "this part has nothing to add", not as a `not_specified` verdict; a verdict is required whenever the flag is
+  true. If a submission is invalid the agent is told why and may submit once more (`invalid_submits` is logged). The
+  share of specialists that found nothing (`specialist_no_relevant_rate`, and `no_relevant_for_all_rate` for
+  questions where none found anything) is a routing-precision signal; it is probably low whenever specialists
+  follow cross-references into other parts, so read it together with the retrieval overlap. Metrics: parts selected per question, retrieval overlap (the share of retrieved rules that more than
   one specialist retrieved, and the share of all retrievals that repeated another specialist's; defined for questions
   with two or more specialists), the parallel speed-up, and routing recall (the
   share of the gold rules' parts among those selected; undefined without gold rules). Routing recall is a

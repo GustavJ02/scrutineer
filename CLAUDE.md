@@ -58,7 +58,8 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   configs or the runner.
 - `single_orchestrator`: the router and the merger have no retrieval tools; a specialist's `search_rules` is restricted
   to its part while `get_rule`/`follow_refs` cross parts; the merger sees specialists' answers and cited rule text,
-  never traces. Specialists run concurrently and latency is always wall-clock. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
+  never traces. Specialists run concurrently and latency is always wall-clock. A specialist says it found nothing
+  with `relevant_rules_found: false` (no verdict), never with a `not_specified` verdict. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
 - Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
   `reviewed: true` entries apply.
 
