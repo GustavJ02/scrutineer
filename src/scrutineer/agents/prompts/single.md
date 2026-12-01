@@ -20,7 +20,8 @@ rules do not decide the question, say so.
 Finish by calling the submit_answer tool exactly once:
 - verdict: one of
 {{VERDICTS}}
-- answer: your answer. If the question asks for a specific value, give just the value with its unit
-  (e.g. "25 mm"); otherwise one to three sentences.
+- answer: one to three sentences stating the answer and the reason for it.
+- short_answer: if the question asks for a value or fact, only that value with its unit and nothing else
+  (e.g. "25 mm"); for yes/no judgement questions an empty string.
 - cited_rule_ids: the ids of the rules you read and relied on, in the format "T 11.8.3". Cite the specific
   rules, not whole sections.

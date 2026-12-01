@@ -82,9 +82,15 @@ def test_score_run_fields() -> None:
                     static_recall={})
     assert bad.failed and bad.format_error and not bad.verdict_correct and bad.trajectory_recall is None
     t1 = score_run(q(tier=1, gold_verdict=None, gold_answer="25 mm"), make_result([ToolCall("s", "submit_answer", {
-        "verdict": "not_applicable", "answer": "25.0 millimetres", "cited_rule_ids": []})]),
+        "verdict": "not_applicable", "answer": "It is 25 mm.", "short_answer": "25.0 millimetres",
+        "cited_rule_ids": []})]),
         repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={})
     assert t1.verdict_correct and t1.em and t1.contains and not t1.has_citation
+    wordy = score_run(q(tier=1, gold_verdict=None, gold_answer="25 mm"), make_result([ToolCall("s", "submit_answer", {
+        "verdict": "not_applicable", "answer": "The minimum is 25 mm.", "short_answer": "",
+        "cited_rule_ids": []})]),
+        repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={})
+    assert not wordy.em and wordy.contains  # no short_answer: exact match fails, contains-match is secondary
 
 
 def test_summarise_failures_and_excl_failed() -> None:

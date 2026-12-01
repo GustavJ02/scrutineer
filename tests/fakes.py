@@ -22,4 +22,4 @@ class FakeLLM(LLM):
 
 
 def submit(verdict: str = "allowed", ids: list[str] | None = None, cid: str = "s") -> ToolCall:
-    return ToolCall(cid, "submit_answer", {"verdict": verdict, "answer": "ok", "cited_rule_ids": ids or ["a1.1.1"]})
+    return ToolCall(cid, "submit_answer", {"verdict": verdict, "answer": "ok", "short_answer": "", "cited_rule_ids": ids or ["a1.1.1"]})

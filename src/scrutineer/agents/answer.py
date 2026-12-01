@@ -18,10 +18,15 @@ SUBMIT_ANSWER = ToolSpec(
         "type": "object",
         "properties": {
             "verdict": {"type": "string", "enum": [v.value for v in Verdict]},
-            "answer": {"type": "string"},
+            "answer": {"type": "string", "description": "One to three sentences explaining the answer."},
+            "short_answer": {
+                "type": "string",
+                "description": "For a question that asks for a value or fact: only the value with its unit, "
+                "e.g. '25 mm'. Empty string for yes/no judgement questions.",
+            },
             "cited_rule_ids": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["verdict", "answer", "cited_rule_ids"],
+        "required": ["verdict", "answer", "short_answer", "cited_rule_ids"],
         "additionalProperties": False,
     },
     strict=True,
@@ -33,15 +38,18 @@ class Answer:
     verdict: Verdict
     answer: str
     cited_rule_ids: list[str]
+    short_answer: str = ""  # bare value for lookup questions (tier-1 exact match uses this)
 
 
 def parse_answer(data: dict[str, Any]) -> Answer | None:
     """Validate a ``submit_answer`` payload; None if it is malformed."""
     verdict, answer, cited = data.get("verdict"), data.get("answer"), data.get("cited_rule_ids", [])
-    if verdict not in {v.value for v in Verdict} or not isinstance(answer, str) or not isinstance(cited, list):
+    short = data.get("short_answer", "")  # the strict tool schema requires it; the text fallback may omit it
+    if (verdict not in {v.value for v in Verdict} or not isinstance(answer, str) or not isinstance(cited, list)
+            or not isinstance(short, str)):
         return None
     ids = list(dict.fromkeys(normalize_rule_id(str(c)) for c in cited if str(c).strip()))
-    return Answer(Verdict(verdict), answer.strip(), ids)
+    return Answer(Verdict(verdict), answer.strip(), ids, short.strip())
 
 
 def answer_from_text(text: str) -> Answer | None:

@@ -11,9 +11,12 @@ from scrutineer.verdicts import Verdict
 
 
 def test_parse_answer_normalises_and_validates() -> None:
-    a = parse_answer({"verdict": "not_applicable", "answer": " 25 mm ", "cited_rule_ids": ["t 3.2.1", "T 3.2.1", " "]})
-    assert a is not None and a.verdict == Verdict.NOT_APPLICABLE and a.answer == "25 mm" and a.cited_rule_ids == ["T 3.2.1"]
+    a = parse_answer({"verdict": "not_applicable", "answer": " 25 mm ", "short_answer": " 25 mm ", "cited_rule_ids": ["t 3.2.1", "T 3.2.1", " "]})
+    assert a is not None and a.verdict == Verdict.NOT_APPLICABLE and a.answer == "25 mm" and a.short_answer == "25 mm" and a.cited_rule_ids == ["T 3.2.1"]
     assert parse_answer({"verdict": "maybe", "answer": "x", "cited_rule_ids": []}) is None
+    assert parse_answer({"verdict": "allowed", "answer": "x", "short_answer": 5, "cited_rule_ids": []}) is None
+    ok = parse_answer({"verdict": "allowed", "answer": "x", "cited_rule_ids": []})  # fallback JSON may omit it
+    assert ok is not None and ok.short_answer == ""
 
 
 def test_answer_from_text() -> None:
