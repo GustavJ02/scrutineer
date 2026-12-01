@@ -6,6 +6,7 @@ model (``seen``), which feeds the trajectory retrieval-recall metric. Tool descr
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field
@@ -67,11 +68,18 @@ class ToolLog:
 class RuleTools:
     index: RuleIndex
     enabled: tuple[str, ...] = ("search_rules", "get_rule", "follow_refs")
+    part: str | None = None  # restricts search_rules to one rulebook part; get_rule/follow_refs stay unrestricted
     seen: list[str] = field(default_factory=list)  # ids whose text was returned, in order, no duplicates
     log: list[ToolLog] = field(default_factory=list)
 
     def specs(self) -> list[ToolSpec]:
-        return [TOOLS[n] for n in self.enabled]
+        specs = [TOOLS[n] for n in self.enabled]
+        if self.part is not None:
+            note = (f" Restricted to part {self.part}: it only returns rules whose id starts with '{self.part} '. "
+                    "Use get_rule and follow_refs to read rules in other parts.")
+            specs = [dataclasses.replace(sp, description=sp.description + note) if sp.name == "search_rules" else sp
+                     for sp in specs]
+        return specs
 
     # -- helpers ---------------------------------------------------------------------------------------
     def _node(self, rid: str) -> tuple[str, str, str, str, int, bool, list[int], list[int]] | None:
@@ -110,7 +118,7 @@ class RuleTools:
 
     # -- tools -----------------------------------------------------------------------------------------
     def search_rules(self, query: str, k: int | None = None) -> tuple[str, list[str]]:
-        hits = self.index.search(query, k if k is None else int(k))
+        hits = self.index.search(query, k if k is None else int(k), part=self.part)
         if not hits:
             return "No matching rules.", []
         return "\n\n".join(self._render_rule(h.id) for h in hits), [h.id for h in hits]

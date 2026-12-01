@@ -77,6 +77,7 @@ class RuleIndex:
         self.matrix: npt.NDArray[np.float32] = np.stack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
         self.meta = dict(self.con.execute("SELECT key, value FROM meta").fetchall())
         self.rule_set = set(self.ids)
+        self._part_of = [i.split(" ")[0] for i in self.ids]
 
     def q(self, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ...]]:
         with self._lock:
@@ -88,26 +89,32 @@ class RuleIndex:
                 "table_overrides_sha256")
         return hashlib.sha256(json.dumps({k: self.meta.get(k) for k in keys}, sort_keys=True).encode()).hexdigest()
 
-    def search(self, query: str, k: int | None = None) -> list[Hit]:
+    def search(self, query: str, k: int | None = None, part: str | None = None) -> list[Hit]:
+        """Hybrid search; ``part`` (e.g. \"T\") restricts the results to rules of that rulebook part."""
         s = self.settings
         k = min(k or s.default_k, s.max_k if k is None else max(k, 1))
         with self._lock:
             q = self.embedder.embed_query(query)
         scores = self.matrix @ q
-        dense = np.argsort(-scores)[: s.dense_top_n]
+        if part is not None:
+            scores = np.where(np.array([p == part for p in self._part_of]), scores, -np.inf)
+        dense = [i for i in np.argsort(-scores)[: s.dense_top_n] if np.isfinite(scores[i])]
         dense_rank = {self.ids[i]: r for r, i in enumerate(dense)}
         bm25_rank: dict[str, int] = {}
         if fts := _fts_query(query):
-            rows = self.q(
-                "SELECT id FROM rules_fts WHERE rules_fts MATCH ? ORDER BY bm25(rules_fts) LIMIT ?",
-                (fts, s.bm25_top_n),
-            )
+            if part is None:
+                rows = self.q("SELECT id FROM rules_fts WHERE rules_fts MATCH ? ORDER BY bm25(rules_fts) LIMIT ?",
+                              (fts, s.bm25_top_n))
+            else:
+                rows = self.q("SELECT id FROM rules_fts WHERE rules_fts MATCH ? AND id LIKE ? "
+                              "ORDER BY bm25(rules_fts) LIMIT ?", (fts, part + " %", s.bm25_top_n))
             bm25_rank = {r[0]: i for i, r in enumerate(rows)}
         fused: dict[str, float] = {}
         for ranks in (dense_rank, bm25_rank):
             for rid, r in ranks.items():
                 fused[rid] = fused.get(rid, 0.0) + 1.0 / (s.rrf_k + r + 1)
-        exact = [i for i in dict.fromkeys(extract_rule_ids(query)) if i in self.rule_set]
+        exact = [i for i in dict.fromkeys(extract_rule_ids(query)) if i in self.rule_set
+                 and (part is None or i.split(" ")[0] == part)]
         ordered = exact + [i for i, _ in sorted(fused.items(), key=lambda kv: -kv[1]) if i not in exact]
         return [
             Hit(i, fused.get(i, 0.0), dense_rank.get(i), bm25_rank.get(i), i in exact) for i in ordered[:k]
