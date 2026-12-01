@@ -35,9 +35,13 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   `overrides`, never code changes.
 - Every run logs prompts, outputs, tool calls, token counts, latency, `temperature_sent`, the answering model
   and a hash of the resolved config (including prompt files, DB hash, embedding revision and git commit).
+- Index text gets glossary expansions appended per rule (`expand_abbreviations`, index side only; rule text and
+  queries are untouched). Changing it means re-running `scripts/build_index.py`.
 - The same embedding model (`intfloat/e5-base-v2`, pinned revision, `query: ` / `passage: ` prefixes) and
   retrieval settings are used for every setup and model.
-- Answer format: every setup ends with a `submit_answer` tool call (JSON-in-text fallback). Format errors are
+- Answer format: every setup ends with a `submit_answer` tool call (JSON-in-text fallback) carrying
+  `verdict`, `answer`, `short_answer` (bare value with unit for lookups; tier-1 exact match scores it after
+  unit/whitespace normalisation, contains-match is secondary) and `cited_rule_ids`. Format errors are
   logged, never silently scored; verdict accuracy is reported with format errors counted as wrong, excluding them,
   and the format-error rate alongside.
 - Benchmark `source` is `claude_draft` for questions Claude drafted and `author` for the human author's. Per-question

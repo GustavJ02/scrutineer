@@ -35,8 +35,17 @@ python scripts/analyze.py runs/<run_id>
 - Rules are stored in SQLite (`data/rulebook.db`): one row per rule with hierarchy, cross-references and
   table/figure flags. Search is hybrid: FTS5 BM25 + dense `intfloat/e5-base-v2` embeddings, fused with
   reciprocal-rank fusion. Identical for every setup and model.
+- **Abbreviation expansion (index side).** The rulebook uses abbreviations (TSAC, APPS, ...) that questions tend
+  to spell out. For every rule, the glossary expansions of the abbreviations it uses are appended to its indexed
+  text as one extra line (`Abbreviations: TSAC = Tractive System Accumulator Container`), for both BM25 and the
+  dense embedding. Rule text shown to the model is never changed, queries are not rewritten, and the switch is
+  `expand_abbreviations` in `configs/retrieval/default.yaml`. On the 20 seed questions this raised mean
+  standalone recall@5/10/20 from 0.597/0.692/0.708 to 0.663/0.708/0.758 with no question getting worse.
+- **Answer channel.** Every setup ends with `submit_answer(verdict, answer, short_answer, cited_rule_ids)`;
+  `short_answer` is the bare value with its unit for lookup questions and is what tier-1 exact match scores.
 - A run is fully described by one experiment config; full traces go to `runs/` (gitignored).
-- Metrics: verdict accuracy, rule-ID precision/recall (strict/lenient), retrieval recall@k, tier-1 exact match,
+- Metrics: verdict accuracy, rule-ID precision/recall (strict/lenient), retrieval recall@k, tier-1 exact match
+  (normalised `short_answer`; contains-match is secondary),
   tokens, cost, latency.
 
 See `benchmark/README.md` for the question schema and labelling guidelines, and `CLAUDE.md` for conventions.

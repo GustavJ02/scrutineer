@@ -35,7 +35,9 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
 1. **Verdicts.** `allowed`: the rules permit or the design complies. `not_allowed`: the rules forbid it or the
    design violates a rule. `not_specified`: the rulebook does not decide it (do not use this as a hedge).
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
-   Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch").
+   Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch"). Models give a
+   bare `short_answer`; exact match compares it with `gold_answer` after normalising units, spacing, decimals and
+   thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
 3. **`not_specified` is the judgement-heavy label.** Use it only when the rulebook is silent on the thing asked
    (no rule permits or forbids it); a design that satisfies every rule that does apply is `allowed`. For a
    `not_specified` question, the gold rules are the closest rules a careful reader would check and find silent.
