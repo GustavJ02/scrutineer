@@ -67,6 +67,10 @@ def main() -> None:
             a = sp["answer"]
             print(f"  specialist {part}: stop={sp['stop']} verdict={a['verdict'] if a else None} "
                   f"cited={a['cited_rule_ids'] if a else None} tokens in/out={sp['tokens']['input']}/{sp['tokens']['output']}")
+        t, ov = o["timing"], o["overlap"]
+        print(f"  timing (wall s): router {t['router_s']:.1f}, specialists {t['specialists_wall_s']:.1f} "
+              f"(sum of individual {t['specialists_sum_s']:.1f}, parallel={t['parallel']}), merger {t['merger_s']:.1f}")
+        print(f"  overlap: shared rules {ov['shared_ids']} share={ov['share']} redundant={ov['redundant_share']}")
         print(f"  merge: {o['merge']}")
         for name, u in (result.agent_usage or {}).items():
             print(f"  tokens {name}: in={u.input_tokens} out={u.output_tokens}")

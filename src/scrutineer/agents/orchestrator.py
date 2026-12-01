@@ -5,13 +5,23 @@
    list is truncated (flagged ``routing_truncated``).
 2. One specialist per part runs the same loop as ``single``. Its ``search_rules`` only searches its part;
    ``get_rule`` and ``follow_refs`` work across parts. Specialists run one after another.
+   With ``parallel_specialists`` (the default) the specialists of a question run concurrently in threads; results
+   are assembled in part order, so traces and totals do not depend on which finishes first.
 3. The merger (no tools) gets the question, the routing, each specialist's report and the text of the rules they
    cited (never their traces) and submits the final answer. A merger failure is a failure of the question.
+
+Timing (``orchestration["timing"]``) is wall-clock: the router, the specialist phase and the merger, plus the sum of
+the individual specialist times (what a sequential run would have taken). ``llm_latency_s`` in the scores stays the
+sum over LLM calls and exceeds wall time when specialists overlap.
+Overlap (``orchestration["overlap"]``): rules returned to more than one specialist.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from ..llm.base import Usage
@@ -55,8 +65,10 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
     usage: dict[str, Usage] = {}
 
     # 1. routing --------------------------------------------------------------------------------------
+    t_router = time.perf_counter()
     router = run_agent(llm, sys.router_prompt, format_question(question, scenario), None, cfg.router_max_steps,
                        channel=ROUTING_CHANNEL, agent="router")
+    router_s = time.perf_counter() - t_router
     usage["router"] = router.usage
     routing_info: dict[str, Any] = {"parts": [], "reason": None, "routing_failed": False, "routing_truncated": False,
                                     "router_stop": router.stop, "requested_parts": None}
@@ -75,23 +87,45 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
     enabled = tuple(cfg.tools or ("search_rules", "get_rule", "follow_refs"))
     spec_runs: dict[str, AgentRun] = {}
     spec_info: dict[str, Any] = {}
+    seen_by: dict[str, list[str]] = {}
     retrieved: list[str] = []
     tool_log: list[dict[str, Any]] = []
-    for part in parts:
+
+    def work(part: str) -> tuple[str, RuleTools, AgentRun, float]:
+        t = time.perf_counter()
         tools = RuleTools(index, enabled, part=part)
         r = run_agent(llm, sys.specialist_prompt(part), format_question(question, scenario), tools, cfg.max_steps,
                       agent=f"specialist:{part}")
+        return part, tools, r, time.perf_counter() - t
+
+    t_phase = time.perf_counter()
+    if cfg.parallel_specialists and len(parts) > 1:
+        with ThreadPoolExecutor(max_workers=len(parts)) as pool:
+            done = list(pool.map(work, parts))  # map keeps the input order
+    else:
+        done = [work(p) for p in parts]
+    specialists_wall_s = time.perf_counter() - t_phase
+    for part, tools, r, elapsed in done:
         spec_runs[part] = r
         usage[f"specialist:{part}"] = r.usage
+        seen_by[part] = list(tools.seen)
         retrieved += [i for i in tools.seen if i not in retrieved]
         tool_log += [{**vars(e), "agent": f"specialist:{part}"} for e in tools.log]
         spec_info[part] = {"answer": dataclasses.asdict(r.answer) if r.answer else None, "stop": r.stop, "error": r.error,
-                           "retrieved_ids": list(tools.seen), "step_limit_forced": r.step_limit_forced,
+                           "retrieved_ids": list(tools.seen), "step_limit_forced": r.step_limit_forced, "wall_s": elapsed,
                            "tokens": {"input": r.usage.input_tokens, "output": r.usage.output_tokens}}
+    counts = Counter(i for ids in seen_by.values() for i in ids)
+    union, total_views = len(counts), sum(counts.values())
+    overlap: dict[str, Any] = {"shared_ids": sorted(i for i, c in counts.items() if c > 1), "union": union,
+                               "share": None, "redundant_share": None}
+    if len(parts) >= 2 and union:  # undefined for a single specialist or when nothing was retrieved
+        overlap["share"] = len(overlap["shared_ids"]) / union  # rules retrieved by more than one specialist
+        overlap["redundant_share"] = 1 - union / total_views  # share of all rule retrievals that were repeats
     reports: dict[str, Answer | None] = {p: r.answer for p, r in spec_runs.items()}
     answered = [p for p, a in reports.items() if a is not None]
 
     # 3. merge ----------------------------------------------------------------------------------------
+    merger_s = 0.0
     merger: AgentRun | None = None
     merge_info: dict[str, Any] = {"skipped": False, "stop": None, "pool_ids": [], "missing_cited_ids": []}
     final: AgentRun
@@ -119,8 +153,10 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         pool = "\n\n".join(rtools._render_rule(i) for i in shown)
         if len(ids) > len(shown):
             pool += f"\n\n[rule text capped at {cfg.max_pool_rules} rules]"
+        t_merge = time.perf_counter()
         merger = run_agent(llm, sys.merger_prompt, build_merge_prompt(question, scenario, routing_info, reports, pool, missing),
                            None, cfg.merger_max_steps, channel=ANSWER_CHANNEL, agent="merger")
+        merger_s = time.perf_counter() - t_merge
         usage["merger"] = merger.usage
         final = merger
         merge_info.update(stop=merger.stop, pool_ids=shown, missing_cited_ids=missing)
@@ -134,6 +170,9 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         step_limit_forced=any(r.step_limit_forced for r in spec_runs.values()),
         tool_rounds=sum(r.tool_rounds for r in spec_runs.values()),
     )
-    orchestration = {"routing": routing_info, "specialists": spec_info, "merge": merge_info,
-                     "specialists_failed": [p for p in parts if p not in answered]}
+    timing = {"router_s": router_s, "specialists_wall_s": specialists_wall_s,
+              "specialists_sum_s": sum(v["wall_s"] for v in spec_info.values()), "merger_s": merger_s,
+              "parallel": bool(cfg.parallel_specialists and len(parts) > 1)}
+    orchestration = {"routing": routing_info, "specialists": spec_info, "merge": merge_info, "overlap": overlap,
+                     "timing": timing, "specialists_failed": [p for p in parts if p not in answered]}
     return RunResult(combined, retrieved, tool_log, True, None, usage, orchestration)

@@ -40,6 +40,7 @@ class SystemConfig(BaseModel):
     router_max_steps: int = 1
     merger_max_steps: int = 1
     skip_merge_when_single: bool = False  # with one specialist answer, use it as is (no merger call)
+    parallel_specialists: bool = True  # run the specialists of one question concurrently (threads)
 
 
 def load_prompt(name: str, extra: dict[str, str] | None = None) -> str:
