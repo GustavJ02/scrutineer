@@ -25,6 +25,8 @@ def main() -> None:
     ap.add_argument("--system", default="single")
     ap.add_argument("--retrieval", default="default")
     ap.add_argument("--effort", help="override the model's effort")
+    ap.add_argument("--force-reject", metavar="REASON", help="DEBUG, single_verifier only: skip the verifier and "
+                    "reject the first answer with REASON, to exercise the revise path against the real API")
     ap.add_argument("--send-temperature", action="store_true", help="probe whether the API accepts temperature")
     args = ap.parse_args()
     load_dotenv(ROOT / ".env")
@@ -40,17 +42,23 @@ def main() -> None:
     if system_cfg.type != "closed_book":
         settings = RetrievalSettings(**load_named("retrieval", args.retrieval))
         index = RuleIndex(ROOT / "data" / "rulebook.db", E5Embedder(settings), settings)
-    result = System(system_cfg, build_llm(model), index).answer(args.question, None)
+    result = System(system_cfg, build_llm(model), index, debug_force_reject=args.force_reject).answer(args.question, None)
     run = result.run
     for st in run.steps:
         calls = ", ".join(f"{c['name']}({json.dumps(c['arguments'])})" for c in st.tool_calls) or "-"
-        print(f"step {st.index}: {st.latency_s:.1f}s stop={st.stop_reason} model={st.model} calls: {calls}")
+        print(f"[{st.agent}] step {st.index}: {st.latency_s:.1f}s stop={st.stop_reason} model={st.model} calls: {calls}")
     print(f"\nstop={run.stop} error={run.error}")
     print(f"answer: {run.answer}")
     print(f"retrieved: {result.retrieved_ids}")
     u = run.usage
     print(f"tokens in/out(incl. thinking)/cache_r/cache_w: {u.input_tokens}/{u.output_tokens}/"
           f"{u.cache_read_tokens}/{u.cache_write_tokens}  cost ${u.cost_usd(model.pricing):.4f}")
+    if result.verification:
+        v = result.verification
+        print(f"verification: decision={v['decision']} changed={v['verdict_changed']} revision_failed={v['revision_failed']}"
+              f"\n  reason: {v['reason']}\n  initial answer: {v['initial_answer']}")
+        for name, u in (result.agent_usage or {}).items():
+            print(f"  tokens {name}: in={u.input_tokens} out={u.output_tokens}")
     print("params sent:", run.steps[0].params if run.steps else None)
 
 

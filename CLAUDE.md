@@ -52,6 +52,13 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
 - Commits: Conventional Commits (`type(scope): description`), one logical unit per commit, imperative, subject
   under 72 chars. **No `Co-Authored-By` or other AI attribution lines.** Do not push.
 
+- `single_verifier`: the verifier never gets `search_rules` (enforced when the system is built), a rejected answer
+  gets exactly one revision that is never re-verified, and the first answer is always kept and scored next to the
+  final one. `System(debug_force_reject=...)` exists only for `scripts/ask.py --force-reject`; never set it from
+  configs or the runner.
+- Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
+  `reviewed: true` entries apply.
+
 ## Scope of the corpus
 The rules PDF only. FAQs, the Event Handbook and official announcements are excluded; `not_specified` means the
 rules text does not explicitly allow or forbid something and a definite answer needs one of them (A 3.1.3-3.1.4,
