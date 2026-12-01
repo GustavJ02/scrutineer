@@ -1,0 +1,13 @@
+name: seed_single_high_effort_haiku
+# Compute-matched baseline: the plain `single` agent, with the model's effort raised from medium to high.
+# Config only: the effort override is deep-merged into the model config, so prices stay in one place.
+model: claude-haiku-5-5
+system: single
+retrieval: default
+benchmark: [benchmark/questions/seed.jsonl]
+statuses: null          # seed questions are drafts; use [verified] for the real study
+repeats: 3
+concurrency: 4
+budget_usd: 5.0
+overrides:
+  model: {effort: high}
