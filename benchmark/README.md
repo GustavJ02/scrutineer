@@ -18,7 +18,7 @@ rules by id and paraphrase gold answers.
 | `changed_direct` | derived: a gold rule itself is in the rulebook changelog |
 | `changed_via_ancestor` | derived: an ancestor section or chapter of a gold rule is in the changelog |
 | `source` | `claude_draft` or `author` |
-| `labels` | independent annotations `[{by, verdict}]` |
+| `labels` | independent annotations `[{by, verdict, short_answer, rule_ids}]`; `verdict` is null for tier 1, the other two are null when not given, and an empty `rule_ids` means no rule needs checking |
 | `status` | `draft` or `verified`. Only the human author sets `verified`. |
 
 The cross-field rules (tier 1 iff `gold_verdict` is null; `gold_rule_ids` empty only for `not_specified`) are
@@ -32,6 +32,15 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
   `not_specified` over tiers 2-4), all `claude_draft` / `draft`. `python scripts/review_sheet.py
   benchmark/questions/seed.jsonl` writes `data/review_seed.md` with every gold rule's full text next to the label
   for checking (it is under `data/` because it quotes rules).
+- **Blind review and independent labels.** `python scripts/review_sheet.py benchmark/questions/seed.jsonl --blind`
+  writes `data/review_seed_blind.md`: question, scenario and rule text, but no draft verdict, answer or gold ids, with
+  empty `verdict` / `short_answer` / `rule_ids` fields per question. The shown rules are the draft gold rules, the
+  rules they cross-reference and a few search hits (`--extra-hits`, default 4), merged in rulebook order; with
+  `--extra-hits 0` the shown set equals the draft gold set for most questions, which defeats blinding. After filling it in,
+  `python scripts/import_labels.py data/review_seed_blind.md` stores your answers as a separate `labels` entry
+  (`by: "gustav"`, replaced on re-import) and prints agreement with the `claude_draft` labels: verdict agreement and
+  Cohen's kappa with a confusion matrix, tier-1 short-answer exact match, and rule-id set agreement. It never
+  changes gold fields, `source` or `status`; `--dry-run` reports without writing.
 - `python -m scrutineer.eval.benchmark --check FILE` validates ids, figure-dependence and derived flags.
 
 ## Scope
