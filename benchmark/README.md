@@ -24,28 +24,39 @@ rules by id and paraphrase gold answers.
 `changed_direct` and `changed_via_ancestor` are filled by `python -m scrutineer.eval.benchmark --sync` from the
 changelog; do not edit them by hand. The memorization analysis uses `changed_direct`.
 
+## Files
+- `questions/seed.jsonl`: 20 seed questions (5 per tier-1 lookup, and 5 each of `allowed`, `not_allowed`,
+  `not_specified` over tiers 2-4), all `claude_draft` / `draft`. `python scripts/review_sheet.py
+  benchmark/questions/seed.jsonl` writes `data/review_seed.md` with every gold rule's full text next to the label
+  for checking (it is under `data/` because it quotes rules).
+- `python -m scrutineer.eval.benchmark --check FILE` validates ids, figure-dependence and derived flags.
+
 ## Labelling guidelines
 1. **Verdicts.** `allowed`: the rules permit or the design complies. `not_allowed`: the rules forbid it or the
    design violates a rule. `not_specified`: the rulebook does not decide it (do not use this as a hedge).
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
    Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch").
-3. **Gold rules** are leaf rule ids. List every rule a correct answer needs, and no others. Cite the specific rule,
+3. **`not_specified` is the judgement-heavy label.** Use it only when the rulebook is silent on the thing asked
+   (no rule permits or forbids it); a design that satisfies every rule that does apply is `allowed`. For a
+   `not_specified` question, the gold rules are the closest rules a careful reader would check and find silent.
+   Re-check silence by searching the whole PDF, not just the neighbouring rules.
+4. **Gold rules** are leaf rule ids. List every rule a correct answer needs, and no others. Cite the specific rule,
    not its section; a model citing the parent section one level up is accepted by the lenient metric only.
-4. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could
+5. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could
    not be derived from the extracted rulebook. The rules below contain a figure caption or refer to a figure;
    do not use them as the sole basis of a question.
    - Caption inside the rule: T 1.1.11, T 1.1.18, T 2.1.3, T 2.1.4, T 3.10.6, T 3.12.6, T 3.15.5, T 3.16.4,
      T 4.2.3, T 4.3.1, T 4.3.4, T 5.5.5, T 8.2.4, T 14.8.3, CV 1.7.4, CV 2.6.1, CV 4.1.1, EV 6.1.1, D 4.1.6
    - Refers to a figure: T 1.1.16, T 3.12.2, T 3.15.1, T 3.15.4, T 4.1.1, T 4.2.1, T 5.4.6, T 14.1.2, CV 1.7.1,
      CV 1.8.2, EV 6.1.2
-5. **Be careful with table rules.** Table text is extracted from the PDF layout and may be misaligned. Check the
+6. **Be careful with table rules.** Table text is extracted from the PDF layout and may be misaligned. Check the
    gold answer against the PDF itself, and prefer a table rule only when you have verified the cell you rely on.
    - Numbered table captions: A 1.2.8, T 3.2.1, EV 4.3.6, S 2.4.1, S 4.5.3, D 1.3.1, D 7.6.6, D 9.1.1
    - Table-like layout without a caption: T 2.1.4, T 4.3.4, T 4.6.2, T 11.9.2, CV 4.1.1, EV 6.1.1, IN 4.1.1,
      S 3.7.2, D 3.2.1, D 10.1.7
-6. **Applicability.** Rules in `[EV ONLY]`, `[CV ONLY]` or `[DC ONLY]` chapters apply only to those vehicle
+7. **Applicability.** Rules in `[EV ONLY]`, `[CV ONLY]` or `[DC ONLY]` chapters apply only to those vehicle
    classes; state the class in the question or scenario when it matters.
-7. **No leakage.** Do not copy rule wording into the question; paraphrase so retrieval has to work.
-8. **Provenance.** Questions drafted by Claude carry `source: "claude_draft"` and stay `draft` until the author
+8. **No leakage.** Do not copy rule wording into the question; paraphrase so retrieval has to work.
+9. **Provenance.** Questions drafted by Claude carry `source: "claude_draft"` and stay `draft` until the author
    has checked every label against the PDF. Evaluating Claude on questions Claude drafted is circular; the
    author's own questions (`source: "author"`) and independent `labels` are what break that circle.

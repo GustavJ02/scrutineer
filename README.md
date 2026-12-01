@@ -13,7 +13,7 @@ University) course project.
 | `single_verifier` | `single` plus a verifier that checks the answer and cited rules against rule text |
 | `orchestrator` | routes to specialist agents, one per rulebook part (T, EV, IN, ...) and combines answers |
 
-Status: phase 1 (rulebook index, `closed_book`, `single`, Anthropic) only.
+Status: phase 1 (rulebook index, `closed_book`, `single`, Anthropic, eval runner, 20 draft seed questions).
 
 ## The rulebook is not included
 The rulebook text is copyrighted and is **never committed**. Download **FS_Rules_2027_v1.1.pdf** from the

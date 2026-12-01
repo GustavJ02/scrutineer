@@ -1,0 +1,147 @@
+{
+  "$defs": {
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "title": "By",
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "allowed",
+                "not_allowed",
+                "not_specified"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verdict"
+        }
+      },
+      "required": [
+        "by",
+        "verdict"
+      ],
+      "title": "Label",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "title": "Tier",
+      "type": "integer"
+    },
+    "question": {
+      "title": "Question",
+      "type": "string"
+    },
+    "scenario": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario"
+    },
+    "gold_verdict": {
+      "anyOf": [
+        {
+          "enum": [
+            "allowed",
+            "not_allowed",
+            "not_specified"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Gold Verdict"
+    },
+    "gold_answer": {
+      "title": "Gold Answer",
+      "type": "string"
+    },
+    "gold_rule_ids": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Gold Rule Ids",
+      "type": "array"
+    },
+    "rulebook_version": {
+      "default": "FS-2027-v1.1",
+      "title": "Rulebook Version",
+      "type": "string"
+    },
+    "changed_direct": {
+      "default": false,
+      "title": "Changed Direct",
+      "type": "boolean"
+    },
+    "changed_via_ancestor": {
+      "default": false,
+      "title": "Changed Via Ancestor",
+      "type": "boolean"
+    },
+    "source": {
+      "enum": [
+        "claude_draft",
+        "author"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "labels": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Label"
+      },
+      "title": "Labels",
+      "type": "array"
+    },
+    "status": {
+      "default": "draft",
+      "enum": [
+        "draft",
+        "verified"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "tier",
+    "question",
+    "gold_verdict",
+    "gold_answer",
+    "gold_rule_ids",
+    "source"
+  ],
+  "title": "Question",
+  "type": "object"
+}
