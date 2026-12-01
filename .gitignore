@@ -1,0 +1,23 @@
+# Data and run artifacts: never committed (the rulebook text is copyrighted)
+data/
+runs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Safety net: no rulebook PDFs anywhere in the tree
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
