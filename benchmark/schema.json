@@ -50,6 +50,18 @@
           ],
           "default": null,
           "title": "Rule Ids"
+        },
+        "missing_fact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Missing Fact"
         }
       },
       "required": [

@@ -22,6 +22,7 @@ from .benchmark import Label, Question, load_questions
 from .normalize import exact_match
 
 VERDICT_VALUES = ("allowed", "not_allowed", "not_specified")
+SCENARIO_CHECK = "Is any fact needed for the verdict missing from the scenario?"
 _NONE_WORDS = {"", "null", "none", "n/a", "na", "-", "not_applicable"}
 
 
@@ -57,13 +58,16 @@ INSTRUCTIONS = """\
 # Blind review sheet
 
 The draft verdicts, answers and gold rule ids are hidden. For each question, read the text below and fill in the
-three fields. The text is the draft gold rules, the rules they cross-reference{extra}, merged and shown in
+fields below it. The text is the draft gold rules, the rules they cross-reference{extra}, merged and shown in
 rulebook order, so which rules the draft relied on is not shown. The draft may have missed relevant rules, so
 search the PDF too.
 
 - `verdict`: `allowed`, `not_allowed` or `not_specified` (leave empty for tier-1 lookups), under the definitions
   below (the same ones the models get; the corpus is the rules PDF only, see `benchmark/README.md`):
 {definitions}
+- `missing_fact` (tiers 2-4): {scenario_check} Write `no` if nothing is missing, otherwise name the missing
+  fact (for example "the tire diameter"). A scenario that lacks a fact the applicable rules depend on must be
+  fixed or dropped. Empty means "not answered". The question text counts as the scenario when there is none.
 - `short_answer`: for tier-1 lookups, only the value with its unit (e.g. `25 mm`); otherwise optional.
 - `rule_ids`: comma-separated leaf rule ids that justify your verdict, e.g. `T 11.8.3, T 11.9.1`. Write `none` if
   no rule needs to be checked (only for `not_specified`). Empty means "not answered".
@@ -80,7 +84,7 @@ def render_blind_sheet(
     """``extra_hits(q)`` returns additional rule ids (e.g. top search hits) to mix into the shown rules. Without
     them, a gold rule that cites nothing makes the shown set equal to the draft gold set."""
     extra_text = ", and a few search hits for the question" if extra_hits else ""
-    out = [INSTRUCTIONS.format(extra=extra_text, definitions=prompt_block())]
+    out = [INSTRUCTIONS.format(extra=extra_text, definitions=prompt_block(), scenario_check=SCENARIO_CHECK)]
     for q in questions:
         out += [f"## {q.id} · tier {q.tier}", "", f"**Question:** {q.question}", ""]
         if q.scenario:
@@ -96,7 +100,8 @@ def render_blind_sheet(
             out += ["(no rule text pre-selected; search the PDF)", ""]
         if others:
             out += [f"_Also cited by these rules (not expanded): {', '.join(others)}_", ""]
-        out += ["### Your labels", "", "- verdict:", "- short_answer:", "- rule_ids:", "", "---", ""]
+        fields = ["- verdict:", "- short_answer:", "- rule_ids:"] + (["- missing_fact:"] if q.tier >= 2 else [])
+        out += ["### Your labels", "", *fields, "", "---", ""]
     return "\n".join(out)
 
 
@@ -106,6 +111,7 @@ class ParsedLabel:
     verdict: str | None  # None for tier 1 or unanswered
     short_answer: str | None
     rule_ids: list[str] | None
+    missing_fact: str | None = None  # None: not answered; "none": nothing is missing; else the missing fact
     answered: bool = True
 
 
@@ -128,7 +134,8 @@ def parse_sheet(text: str, questions: list[Question]) -> tuple[dict[str, ParsedL
         if verdict_raw is None or short_raw is None or ids_raw is None:
             problems.append(f"{qid}: a field line (verdict / short_answer / rule_ids) is missing")
             continue
-        if not (verdict_raw or short_raw or ids_raw):
+        missing_raw = field_of("missing_fact")  # optional: absent in sheets made before the check existed
+        if not (verdict_raw or short_raw or ids_raw or missing_raw):
             continue  # not labelled
         v = verdict_raw.lower().replace(" ", "_")
         if tiers[qid] == 1:
@@ -137,6 +144,8 @@ def parse_sheet(text: str, questions: list[Question]) -> tuple[dict[str, ParsedL
                 problems.append(f"{qid}: tier-1 questions have no verdict; ignoring {verdict_raw!r}")
         elif v in VERDICT_VALUES:
             verdict = v
+        elif v == "":
+            verdict = None  # tiers 2-4 with only the other fields filled in: no verdict given
         else:
             problems.append(f"{qid}: verdict {verdict_raw!r} is not one of {VERDICT_VALUES}")
             continue
@@ -147,7 +156,10 @@ def parse_sheet(text: str, questions: list[Question]) -> tuple[dict[str, ParsedL
             ids = []
         else:
             ids = list(dict.fromkeys(normalize_rule_id(x) for x in re.split(r"[,;]", ids_raw) if x.strip()))
-        labels[qid] = ParsedLabel(verdict, short_raw or None, ids)
+        missing: str | None = None
+        if missing_raw:
+            missing = "none" if missing_raw.lower().strip(" .") in {"no", "none", "n/a", "na", "nothing", "-"} else missing_raw
+        labels[qid] = ParsedLabel(verdict, short_raw or None, ids, missing)
     return labels, problems
 
 
@@ -160,7 +172,8 @@ def add_labels(path: Path, labels: dict[str, ParsedLabel], by: str) -> int:
         if q.id in labels:
             lab = labels[q.id]
             q.labels = [x for x in q.labels if x.by != by] + [
-                Label(by=by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids)  # type: ignore[arg-type]
+                Label(by=by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids,  # type: ignore[arg-type]
+                      missing_fact=lab.missing_fact)
             ]
             n += 1
     path.write_text("".join(q.model_dump_json() + "\n" for q in qs))
@@ -175,6 +188,8 @@ class Agreement:
     verdict_pairs: list[tuple[str, str, str]] = field(default_factory=list)  # (id, draft, reviewer)
     tier1: list[tuple[str, str, str, bool]] = field(default_factory=list)  # (id, draft, reviewer, match)
     ids: list[tuple[str, list[str], list[str]]] = field(default_factory=list)  # (id, draft, reviewer)
+    gaps_checked: int = 0  # questions where the reviewer answered the scenario check
+    gaps: list[tuple[str, str]] = field(default_factory=list)  # (id, missing fact) flagged by the reviewer
 
 
 def agreement(questions: list[Question], by: str) -> Agreement:
@@ -185,6 +200,10 @@ def agreement(questions: list[Question], by: str) -> Agreement:
         if lab is None or q.source != "claude_draft":
             continue
         a.n_questions += 1
+        if lab.missing_fact is not None:
+            a.gaps_checked += 1
+            if lab.missing_fact != "none":
+                a.gaps.append((q.id, lab.missing_fact))
         if q.tier >= 2 and lab.verdict is not None and q.gold_verdict is not None:
             a.verdict_pairs.append((q.id, q.gold_verdict, lab.verdict))
         if q.tier == 1 and lab.short_answer:
@@ -238,5 +257,9 @@ def render_agreement(a: Agreement) -> str:
         for i, d, r in a.ids:
             if set(d) != set(r):
                 out.append(f"- {i}: draft-only {sorted(set(d) - set(r)) or '-'}, {a.by}-only {sorted(set(r) - set(d)) or '-'}")
+        out += [""]
+    if a.gaps_checked:
+        out += [f"## Scenario completeness: {a.gaps_checked} checked, {len(a.gaps)} flagged (each must be fixed or dropped)", ""]
+        out += [f"- {i}: missing {fact}" for i, fact in a.gaps] or ["none flagged"]
         out += [""]
     return "\n".join(out)

@@ -30,6 +30,10 @@ class Label(BaseModel):
     verdict: Literal["allowed", "not_allowed", "not_specified"] | None
     short_answer: str | None = None
     rule_ids: list[str] | None = None
+    # Scenario completeness check (tiers 2-4): "none" if no fact needed for the verdict is missing from the
+    # scenario, otherwise the missing fact; null when not answered. A scenario with a missing fact must be fixed
+    # or dropped.
+    missing_fact: str | None = None
 
 
 class Question(BaseModel):

@@ -14,7 +14,7 @@ import sqlite3
 from pathlib import Path
 
 from scrutineer.eval.benchmark import load_questions
-from scrutineer.eval.labels import render_blind_sheet
+from scrutineer.eval.labels import SCENARIO_CHECK, render_blind_sheet
 from scrutineer.verdicts import prompt_block
 from scrutineer.rulebook.store import changed_versions
 
@@ -29,7 +29,7 @@ INTERPRETATION_WORDS = ("interpret", "intent", "clarif", "ambigu", "spirit", "no
 
 def interpretation_section(con: sqlite3.Connection) -> list[str]:
     out = ["# Part A: rules about interpreting the rules", "",
-           "Read these when applying the verdict definitions (`not_allowed` includes a rule's intent, A 3.5.1; `not_specified` needs an official interpretation, A 3.1.3-3.1.4, A 3.6). Selected sections: "
+           "Read these when applying the verdict definitions (`not_allowed` includes a rule's intent, A 3.5.1; `not_specified` covers ambiguity, conflict and dependence on intent or an official interpretation, A 3.1.3-3.1.4, A 3.6). Selected sections: "
            + ", ".join(f"{i} ({con.execute('SELECT title FROM nodes WHERE id=?', (i,)).fetchone()[0]})"
                        for i in INTERPRETATION_SECTIONS) + f"; plus {', '.join(INTERPRETATION_RULES)}.", ""]
     ids: list[str] = []
@@ -89,6 +89,9 @@ def main() -> None:
                 f"**Question:** {q.question}", ""]
         if q.scenario:
             out += [f"**Scenario:** {q.scenario}", ""]
+        if q.tier >= 2:
+            out += [f"- [ ] **Scenario check:** {SCENARIO_CHECK} If one is missing, name it here: ______ (the question must be "
+                    "fixed or dropped).", ""]
         out += [f"**Gold verdict:** `{q.gold_verdict}`  ", f"**Gold answer:** {q.gold_answer}  ",
                 *([f"**Accepted answers:** {'; '.join(q.accepted_answers)}  "] if q.accepted_answers else []),
                 f"**Gold rules:** {', '.join(q.gold_rule_ids) or '(none: the rules are silent and no rule must be checked)'}  ",

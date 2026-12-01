@@ -44,7 +44,8 @@ def main() -> None:
             if q.id in labels:
                 lab = labels[q.id]
                 q.labels = [x for x in q.labels if x.by != a.by] + [
-                    Label(by=a.by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids)  # type: ignore[arg-type]
+                    Label(by=a.by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids,  # type: ignore[arg-type]
+                          missing_fact=lab.missing_fact)
                 ]
     print()
     print(render_agreement(agreement(qs, a.by)))

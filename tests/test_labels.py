@@ -123,3 +123,61 @@ def test_cohen_kappa() -> None:
     assert cohen_kappa([("a", "x", "y"), ("b", "y", "x")]) == pytest.approx(-1.0)
     assert cohen_kappa([("a", "x", "x")]) is None  # chance agreement is 1: undefined
     assert cohen_kappa([]) is None
+
+
+# ------------------------------------------------------------------------------------- scenario completeness check
+def test_blind_sheet_has_the_scenario_check_for_tiers_2_to_4_only(index: RuleIndex) -> None:
+    from scrutineer.eval.labels import SCENARIO_CHECK
+
+    sheet = render_blind_sheet(QS, index.con)
+    assert SCENARIO_CHECK == "Is any fact needed for the verdict missing from the scenario?" and SCENARIO_CHECK in sheet
+    assert sheet.count("- missing_fact:") == 3  # q1 (tier 2), q3 (tier 3), q4 (tier 2); not the tier-1 lookup q2
+    assert "- missing_fact:" not in sheet.split("## q2")[1].split("## q3")[0]
+    assert "must be\n  fixed or dropped" in sheet
+
+
+CHECKED = """\
+## q1 · tier 2
+- verdict: allowed
+- short_answer:
+- rule_ids: A 1.1.1
+- missing_fact: no
+
+## q2 · tier 1
+- verdict:
+- short_answer: 25 mm
+- rule_ids: A 1.1.3
+
+## q3 · tier 3
+- verdict: not_specified
+- short_answer:
+- rule_ids: none
+- missing_fact: Which coolant is used.
+
+## q4 · tier 2
+- verdict:
+- short_answer:
+- rule_ids:
+- missing_fact: the vehicle class
+"""
+
+
+def test_missing_fact_is_parsed_stored_and_reported(tmp_path: Path) -> None:
+    labels, problems = parse_sheet(CHECKED, QS)
+    assert problems == []
+    assert labels["q1"].missing_fact == "none"  # "no" means nothing is missing
+    assert labels["q2"].missing_fact is None  # tier 1 has no such field
+    assert labels["q3"].missing_fact == "Which coolant is used."
+    assert labels["q4"].verdict is None and labels["q4"].missing_fact == "the vehicle class"  # only the check answered
+    legacy, _ = parse_sheet(FILLED, QS)  # sheets made before the check existed still parse
+    assert legacy["q1"].missing_fact is None
+    f = tmp_path / "q.jsonl"
+    f.write_text("".join(q.model_dump_json() + "\n" for q in QS))
+    add_labels(f, labels, "gustav")
+    out = {q.id: q for q in load_questions([f])}
+    assert out["q3"].labels[0].missing_fact == "Which coolant is used." and out["q1"].labels[0].missing_fact == "none"
+    a = agreement(list(out.values()), "gustav")
+    assert a.gaps_checked == 3 and a.gaps == [("q3", "Which coolant is used."), ("q4", "the vehicle class")]
+    text = render_agreement(a)
+    assert "Scenario completeness: 3 checked, 2 flagged" in text and "- q3: missing Which coolant is used." in text
+    assert "q4" not in [p[0] for p in a.verdict_pairs]  # no verdict given: not part of the verdict agreement
