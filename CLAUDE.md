@@ -52,6 +52,11 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
 - Commits: Conventional Commits (`type(scope): description`), one logical unit per commit, imperative, subject
   under 72 chars. **No `Co-Authored-By` or other AI attribution lines.** Do not push.
 
+## Scope of the corpus
+The rules PDF only. FAQs, the Event Handbook and official announcements are excluded; `not_specified` means the
+rules text does not explicitly allow or forbid something and a definite answer needs one of them (A 3.1.3-3.1.4,
+A 3.6). The definition lives in `src/scrutineer/verdicts.py` and is shared by prompts, labels and scorer.
+
 ## Layout
 ```
 configs/{models,systems,experiments}/   YAML

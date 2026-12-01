@@ -31,17 +31,26 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
   for checking (it is under `data/` because it quotes rules).
 - `python -m scrutineer.eval.benchmark --check FILE` validates ids, figure-dependence and derived flags.
 
+## Scope
+The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
+are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "not decided by the PDF
+text"; the true competition answer may be in an excluded document, and models cannot see it.
+
 ## Labelling guidelines
 1. **Verdicts.** `allowed`: the rules permit or the design complies. `not_allowed`: the rules forbid it or the
-   design violates a rule. `not_specified`: the rulebook does not decide it (do not use this as a hedge).
+   design violates a rule. `not_specified`: the rules text does not explicitly allow or forbid this; a definite
+   answer needs an official interpretation, the FAQs or the Event Handbook (A 3.1.3-3.1.4, A 3.6). The same
+   definition is given to the models in the prompts (`src/scrutineer/verdicts.py` is the single source). Do not use
+   `not_specified` as a hedge.
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
    Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch"). Models give a
    bare `short_answer`; exact match compares it with `gold_answer` after normalising units, spacing, decimals and
    thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
-3. **`not_specified` is the judgement-heavy label.** Use it only when the rulebook is silent on the thing asked
-   (no rule permits or forbids it); a design that satisfies every rule that does apply is `allowed`. For a
-   `not_specified` question, the gold rules are the closest rules a careful reader would check and find silent.
-   Re-check silence by searching the whole PDF, not just the neighbouring rules.
+3. **`not_specified` is the judgement-heavy label.** Use it only when, after searching the whole PDF, no rule
+   explicitly allows or forbids the thing asked and a definite answer would need an official interpretation, the FAQs
+   or the Event Handbook. A design that satisfies every rule that does apply is `allowed`. For a `not_specified`
+   question, the gold rules are the closest rules a careful reader would check and find silent (at least one is
+   required; recall is undefined for a question without gold rules and would be excluded from averages).
 4. **Gold rules** are leaf rule ids. List every rule a correct answer needs, and no others. Cite the specific rule,
    not its section; a model citing the parent section one level up is accepted by the lenient metric only.
 5. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could

@@ -15,7 +15,10 @@ class Verdict(StrEnum):
 DEFINITIONS: dict[Verdict, str] = {
     Verdict.ALLOWED: "the rules permit the thing asked about, or the described design complies",
     Verdict.NOT_ALLOWED: "the rules forbid it, or the described design violates a rule",
-    Verdict.NOT_SPECIFIED: "the rulebook does not cover the question, so it neither permits nor forbids it",
+    Verdict.NOT_SPECIFIED: (
+        "the rules text does not explicitly allow or forbid this; a definite answer needs an official "
+        "interpretation, the FAQs or the Event Handbook (A 3.1.3-3.1.4, A 3.6)"
+    ),
     Verdict.NOT_APPLICABLE: "the question asks for a value or fact (a lookup), not a yes/no judgement",
 }
 
