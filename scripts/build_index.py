@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from scrutineer.retrieval.settings import RetrievalSettings
 from scrutineer.rulebook.parser import parse_pdf
 from scrutineer.rulebook.report import analyse, render_markdown, summary
 from scrutineer.rulebook.store import sha256_file, write_db
@@ -39,14 +40,13 @@ def main() -> None:
         "pdf_pages": str(rb.total_pages),
         "extractor": ver,
     }
-    write_db(rb, args.db, meta)
+    settings = RetrievalSettings(**yaml.safe_load(args.retrieval.read_text()))
+    write_db(rb, args.db, meta, settings.expand_abbreviations)
     embedder = None
     if not args.no_embed:
         from scrutineer.retrieval.embeddings import E5Embedder
         from scrutineer.retrieval.index import embed_rules
-        from scrutineer.retrieval.settings import RetrievalSettings
 
-        settings = RetrievalSettings(**yaml.safe_load(args.retrieval.read_text()))
         embedder = E5Embedder(settings)
         n = embed_rules(args.db, embedder, settings, embedder.versions())
         print(f"embedded {n} rules with {settings.embedding_model}@{settings.embedding_revision[:8]}")

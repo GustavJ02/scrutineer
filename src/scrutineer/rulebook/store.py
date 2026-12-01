@@ -12,6 +12,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .abbrev import expansion_line
 from .ids import parent_id
 from .parser import Node, Rulebook
 
@@ -51,11 +52,21 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def write_db(rb: Rulebook, db_path: Path, meta: dict[str, str]) -> None:
+def indexed_body(node_id: str, crumb: str, text: str, glossary: dict[str, str] | None) -> str:
+    """Text indexed by FTS5 (the dense passage is built from the same pieces in retrieval/index.py)."""
+    extra = expansion_line(f"{crumb}\n{text}", glossary) if glossary else ""
+    return f"{node_id} {crumb}\n{text}" + (f"\n{extra}" if extra else "")
+
+
+def write_db(
+    rb: Rulebook, db_path: Path, meta: dict[str, str], expand_abbreviations: bool = True
+) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if db_path.exists():
         db_path.unlink()
     index = rb.by_id()
+    glossary = dict(rb.abbreviations) if expand_abbreviations else None
+    meta = {**meta, "fts_abbreviation_expansion": str(expand_abbreviations).lower()}
     con = sqlite3.connect(db_path)
     with con:
         con.executescript(SCHEMA)
@@ -68,7 +79,7 @@ def write_db(rb: Rulebook, db_path: Path, meta: dict[str, str]) -> None:
                  json.dumps(n.figure_ids), json.dumps(n.figure_refs), json.dumps(n.table_refs)),
             )
             if n.kind == "rule":
-                con.execute("INSERT INTO rules_fts(id, body) VALUES (?,?)", (n.id, f"{n.id} {crumb}\n{n.text}"))
+                con.execute("INSERT INTO rules_fts(id, body) VALUES (?,?)", (n.id, indexed_body(n.id, crumb, n.text, glossary)))
         con.executemany("INSERT INTO edges VALUES (?,?,?)", [(e.src, e.dst, int(e.resolved)) for e in rb.edges])
         con.executemany("INSERT INTO abbreviations VALUES (?,?)", rb.abbreviations)
         for c in rb.changelog:

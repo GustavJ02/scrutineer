@@ -10,3 +10,4 @@ bm25_top_n: 50
 rrf_k: 60
 default_k: 5
 max_k: 10
+expand_abbreviations: true   # index-side only: appends 'Abbreviations: TSAC = ...' to each rule's indexed text

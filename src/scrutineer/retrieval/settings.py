@@ -17,3 +17,4 @@ class RetrievalSettings(BaseModel):
     rrf_k: int = 60
     default_k: int = 5
     max_k: int = 10
+    expand_abbreviations: bool = True  # append glossary expansions to indexed text (BM25 and dense)

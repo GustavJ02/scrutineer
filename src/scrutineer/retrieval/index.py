@@ -14,19 +14,24 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from ..rulebook.abbrev import expansion_line
 from ..rulebook.ids import extract_rule_ids
 from .embeddings import Embedder
 from .settings import RetrievalSettings
 
 
-def passage_text(node_id: str, breadcrumb: str, text: str) -> str:
-    return f"{breadcrumb}\n{node_id} {re.sub(chr(10) + '+', ' ', text)}"  # breadcrumb, id, then flat rule text
+def passage_text(node_id: str, breadcrumb: str, text: str, glossary: dict[str, str] | None = None) -> str:
+    """Dense passage: breadcrumb, id, flat rule text, then (optionally) the abbreviation expansion line."""
+    flat = re.sub(r"\s+", " ", text)
+    extra = expansion_line(f"{breadcrumb}\n{flat}", glossary) if glossary else ""
+    return f"{breadcrumb}\n{node_id} {flat}" + (f"\n{extra}" if extra else "")
 
 
 def embed_rules(db: Path, embedder: Embedder, settings: RetrievalSettings, versions: dict[str, str]) -> int:
     con = sqlite3.connect(db)
     rows = con.execute("SELECT id, breadcrumb, text FROM nodes WHERE kind='rule' ORDER BY ord").fetchall()
-    mat = embedder.embed_passages([passage_text(i, b, re.sub(r"\s+", " ", t)) for i, b, t in rows])
+    glossary = dict(con.execute("SELECT abbr, meaning FROM abbreviations").fetchall()) if settings.expand_abbreviations else None
+    mat = embedder.embed_passages([passage_text(i, b, t, glossary) for i, b, t in rows])
     h = hashlib.sha256()
     with con:
         con.execute("DELETE FROM embeddings")

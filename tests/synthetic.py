@@ -53,6 +53,6 @@ EV Electric Things
   Vehicles (EVs)
 EV 1 Batteries
 EV 1.1 [EV ONLY] Cells
-EV 1.1.1    Cells are glued.
+EV 1.1.1    Cells are glued, see the FOO.
 EV 1.1.10A glued-on id.
 """
