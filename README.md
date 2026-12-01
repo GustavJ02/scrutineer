@@ -69,10 +69,21 @@ python scripts/analyze.py runs/<run_id>
   `search_rules` only searches its part; `get_rule` and `follow_refs` cross parts. A merger with no tools gets the
   question, the routing, each specialist's answer and the text of the rules they cited (not their traces) and submits
   the final answer. A routing failure consults every part, a router choosing more than `max_parts` is truncated
-  (both flagged), and a merger failure fails the question. Logged per question: the routing, each specialist's
-  answer, retrieved rules and tokens, and the merge. Metrics: parts selected per question and routing recall (the
+  (both flagged), and a merger failure fails the question. The specialists of a question run concurrently
+  (`parallel_specialists`, default true; note that the runner's own concurrency multiplies the number of simultaneous
+  API calls). Latency is wall-clock time: `latency_s` is the question's wall time, the trace splits it into router,
+  specialist phase and merger, and `specialists_sum_s` is what running them one after another would have taken
+  (`llm_latency_s` stays the sum over LLM calls and exceeds wall time when they overlap). Logged per question: the
+  routing, each specialist's answer, retrieved rules, time and tokens, the merge, and the overlap of the specialists'
+  retrieved rules. Metrics: parts selected per question, retrieval overlap (the share of retrieved rules that more than
+  one specialist retrieved, and the share of all retrievals that repeated another specialist's; defined for questions
+  with two or more specialists), the parallel speed-up, and routing recall (the
   share of the gold rules' parts among those selected; undefined without gold rules). Routing recall is a
   diagnostic: a specialist can still reach a missed part through cross-references.
+- **Compute-matched baseline.** `configs/experiments/seed_single_high_effort_*.yaml` is the plain `single` agent with the
+  model's `effort` raised from `medium` to `high` through an experiment `overrides:` entry (no code, prices stay in one
+  place). Compare it with `single_verifier` and `single_orchestrator` on tokens per question, which `analyze.py`
+  reports (input and output, thinking included); effort does not match compute exactly, so match on measured tokens.
 - **Answer channel.** Every setup ends with `submit_answer(verdict, answer, short_answer, cited_rule_ids)`;
   `short_answer` is the bare value with its unit for lookup questions and is what tier-1 exact match scores.
 - A run is fully described by one experiment config; full traces go to `runs/` (gitignored).

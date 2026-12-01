@@ -31,8 +31,8 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   3 times by default and results are reported as mean and spread.
 - Every Claude config pins `effort: medium` (thinking cannot be disabled on these models). Thinking tokens are
   billed and returned as output tokens, so `output_tokens` in traces, metrics and cost already include them.
-  Compute-matched variants (e.g. a single agent at `effort: high`) are new model configs or experiment
-  `overrides`, never code changes.
+  Compute-matched variants (e.g. a single agent at `effort: high`, see `seed_single_high_effort_*.yaml`) are
+  experiment `overrides` or new configs, never code changes.
 - Every run logs prompts, outputs, tool calls, token counts, latency, `temperature_sent`, the answering model
   and a hash of the resolved config (including prompt files, DB hash, embedding revision and git commit).
 - Index text gets glossary expansions appended per rule (`expand_abbreviations`, index side only; rule text and
@@ -58,7 +58,7 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   configs or the runner.
 - `single_orchestrator`: the router and the merger have no retrieval tools; a specialist's `search_rules` is restricted
   to its part while `get_rule`/`follow_refs` cross parts; the merger sees specialists' answers and cited rule text,
-  never traces. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
+  never traces. Specialists run concurrently and latency is always wall-clock. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
 - Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
   `reviewed: true` entries apply.
 
