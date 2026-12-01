@@ -7,6 +7,7 @@ only ``submit_answer`` available (forced tool choice is not supported by current
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -19,7 +20,7 @@ from ..llm.base import (
     Usage,
     UserMessage,
 )
-from .answer import SUBMIT_ANSWER, Answer, answer_from_text, parse_answer
+from .answer import SUBMIT_ANSWER, answer_from_text, parse_answer
 
 
 class Toolbox(Protocol):
@@ -40,11 +41,12 @@ class Step:
     request_id: str | None
     params: dict[str, Any]
     content_blocks: Any  # provider content incl. thinking blocks, as JSON
+    agent: str = "agent"  # which agent made this call: agent | verifier | revision
 
 
 @dataclass
 class AgentRun:
-    answer: Answer | None = None
+    answer: Any = None  # the channel's result: an Answer (agents) or a Review (verifier)
     format_error: bool = False
     error: str | None = None  # LLM/API failure
     stop: str = ""  # submitted | text_fallback | max_steps | format_error | error | refusal
@@ -62,19 +64,43 @@ class AgentRun:
         return len(self.steps)
 
 
+@dataclass
+class Channel:
+    """How a run ends: the final tool, how to validate its arguments, the JSON-in-text fallback, the nudge."""
+
+    spec: ToolSpec
+    parse: Callable[[dict[str, Any]], Any | None]
+    from_text: Callable[[str], Any | None]
+    nudge: str
+
+
+ANSWER_CHANNEL = Channel(SUBMIT_ANSWER, parse_answer, answer_from_text,
+                         "Please submit your final answer now by calling submit_answer.")
+
+
 def run_agent(
-    llm: LLM, system: str, user_prompt: str, tools: Toolbox | None, max_steps: int
+    llm: LLM,
+    system: str,
+    user_prompt: str,
+    tools: Toolbox | None,
+    max_steps: int,
+    *,
+    channel: Channel = ANSWER_CHANNEL,
+    initial_messages: list[Message] | None = None,
+    agent: str = "agent",
 ) -> AgentRun:
+    """Run one agent to its final tool. ``initial_messages`` resumes an earlier conversation (append-only: the
+    provider-native assistant blocks in it are replayed unchanged); otherwise it starts from ``user_prompt``."""
     from ..llm.base import LLMError
 
-    run = AgentRun(system=system, messages=[UserMessage(user_prompt)])
+    run = AgentRun(system=system, messages=list(initial_messages) if initial_messages else [UserMessage(user_prompt)])
     base_specs = tools.specs() if tools else []
     nudged = False
     step_no = 0
     while True:
         step_no += 1
         last_chance = step_no > max_steps
-        specs = [SUBMIT_ANSWER] if last_chance else [*base_specs, SUBMIT_ANSWER]
+        specs = [channel.spec] if last_chance else [*base_specs, channel.spec]
         if last_chance and base_specs:
             run.step_limit_forced = True
         try:
@@ -88,7 +114,7 @@ def run_agent(
         run.messages.append(AssistantMessage(resp.text, resp.tool_calls, resp.raw))
         step = Step(
             step_no, resp.text, [asdict(c) for c in resp.tool_calls], [], resp.usage, resp.latency_s,
-            resp.stop_reason, resp.model, resp.request_id, resp.params, resp.raw_json,
+            resp.stop_reason, resp.model, resp.request_id, resp.params, resp.raw_json, agent,
         )
         run.steps.append(step)
 
@@ -97,16 +123,16 @@ def run_agent(
             run.format_error = True
             return run
 
-        submit = next((c for c in resp.tool_calls if c.name == SUBMIT_ANSWER.name), None)
+        submit = next((c for c in resp.tool_calls if c.name == channel.spec.name), None)
         if submit is not None:
-            parsed = parse_answer(submit.arguments)
+            parsed = channel.parse(submit.arguments)
             if parsed is not None:
                 run.answer, run.stop = parsed, "submitted"
                 return run
             run.format_error, run.stop = True, "format_error"
             return run
 
-        other = [c for c in resp.tool_calls if c.name != SUBMIT_ANSWER.name]
+        other = [c for c in resp.tool_calls if c.name != channel.spec.name]
         if other and tools is not None and not last_chance:
             run.tool_rounds += 1
             for c in other:
@@ -117,14 +143,14 @@ def run_agent(
 
         # Tool calls we will not run still need a result, or the next request would be invalid.
         for c in other:
-            run.messages.append(ToolResult(c.id, c.name, "This tool is not available now; call submit_answer.", True))
+            run.messages.append(ToolResult(c.id, c.name, f"This tool is not available now; call {channel.spec.name}.", True))
         # No usable tool call: try the JSON-in-text fallback, then nudge once.
-        if (fallback := answer_from_text(resp.text)) is not None:
+        if (fallback := channel.from_text(resp.text)) is not None:
             run.answer, run.stop = fallback, "text_fallback"
             return run
         if not nudged and not last_chance:
             nudged = True
-            run.messages.append(UserMessage("Please submit your final answer now by calling submit_answer."))
+            run.messages.append(UserMessage(channel.nudge))
             continue
         run.format_error, run.stop = True, "format_error" if not last_chance else "max_steps"
         return run
