@@ -3,42 +3,16 @@ from __future__ import annotations
 from scrutineer.agents.answer import answer_from_text, parse_answer
 from scrutineer.agents.loop import run_agent
 from scrutineer.agents.systems import System, SystemConfig
-from scrutineer.llm.base import (
-    LLM,
-    LLMResponse,
-    Message,
-    ModelConfig,
-    ToolCall,
-    ToolResult,
-    ToolSpec,
-    Usage,
-)
+from fakes import FakeLLM, submit
+
+from scrutineer.llm.base import ToolCall, ToolResult
 from scrutineer.retrieval.index import RuleIndex
-
-
-class FakeLLM(LLM):
-    """Replays scripted (text, tool_calls) responses and records what it was sent."""
-
-    def __init__(self, script: list[tuple[str, list[ToolCall]]]) -> None:
-        super().__init__(ModelConfig(name="fake", provider="anthropic", model_id="fake"))
-        self.script = list(script)
-        self.seen_tools: list[list[str]] = []
-        self.seen_messages: list[int] = []
-
-    def complete(self, system: str, messages: list[Message], tools: list[ToolSpec]) -> LLMResponse:
-        self.seen_tools.append([t.name for t in tools])
-        self.seen_messages.append(len(messages))
-        text, calls = self.script.pop(0)
-        return LLMResponse(text, calls, Usage(10, 5), "tool_use" if calls else "end_turn", "fake", 0.01)
-
-
-def submit(verdict: str = "allowed", ids: list[str] | None = None, cid: str = "s") -> ToolCall:
-    return ToolCall(cid, "submit_answer", {"verdict": verdict, "answer": "ok", "cited_rule_ids": ids or ["a1.1.1"]})
+from scrutineer.verdicts import Verdict
 
 
 def test_parse_answer_normalises_and_validates() -> None:
     a = parse_answer({"verdict": "not_applicable", "answer": " 25 mm ", "cited_rule_ids": ["t 3.2.1", "T 3.2.1", " "]})
-    assert a is not None and a.verdict is None and a.answer == "25 mm" and a.cited_rule_ids == ["T 3.2.1"]
+    assert a is not None and a.verdict == Verdict.NOT_APPLICABLE and a.answer == "25 mm" and a.cited_rule_ids == ["T 3.2.1"]
     assert parse_answer({"verdict": "maybe", "answer": "x", "cited_rule_ids": []}) is None
 
 
@@ -82,6 +56,7 @@ def test_step_limit_offers_only_submit(index: RuleIndex) -> None:
     llm = FakeLLM([("", [ToolCall("c1", "search_rules", {"query": "table"})]), ("", [submit()])])
     res = System(cfg, llm, index).answer("Q", "scenario")
     assert llm.seen_tools[1] == ["submit_answer"] and res.run.stop == "submitted"
+    assert res.run.step_limit_forced and res.run.tool_rounds == 1
 
     llm = FakeLLM([
         ("", [ToolCall("c1", "search_rules", {"query": "table"})]),

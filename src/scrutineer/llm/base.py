@@ -39,6 +39,7 @@ class ModelConfig(BaseModel):
     max_retries: int = 3
     base_url: str | None = None  # openai_compat
     pricing: Pricing = Pricing()
+    pricing_verified: bool = False  # dollars are only as good as these prices; tokens are the primary metric
 
 
 @dataclass

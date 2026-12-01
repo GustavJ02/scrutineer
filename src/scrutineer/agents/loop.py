@@ -54,6 +54,8 @@ class AgentRun:
     usage: Usage = field(default_factory=Usage)
     llm_latency_s: float = 0.0
     models: list[str] = field(default_factory=list)
+    step_limit_forced: bool = False  # the tool budget ran out and the final submit was forced
+    tool_rounds: int = 0
 
     @property
     def n_calls(self) -> int:
@@ -73,6 +75,8 @@ def run_agent(
         step_no += 1
         last_chance = step_no > max_steps
         specs = [SUBMIT_ANSWER] if last_chance else [*base_specs, SUBMIT_ANSWER]
+        if last_chance and base_specs:
+            run.step_limit_forced = True
         try:
             resp = llm.complete(system, run.messages, specs)
         except LLMError as e:
@@ -104,6 +108,7 @@ def run_agent(
 
         other = [c for c in resp.tool_calls if c.name != SUBMIT_ANSWER.name]
         if other and tools is not None and not last_chance:
+            run.tool_rounds += 1
             for c in other:
                 text, is_error = tools.execute(c.name, c.arguments)
                 run.messages.append(ToolResult(c.id, c.name, text, is_error))

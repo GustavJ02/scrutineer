@@ -1,0 +1,140 @@
+"""Benchmark questions: schema, loading, validation against the rule DB, changelog-derived flags.
+
+CLI: ``python -m scrutineer.eval.benchmark --write-schema | --check FILE | --sync FILE``
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..rulebook.ids import normalize_rule_id
+from ..rulebook.store import changed_versions
+
+ROOT = Path(__file__).resolve().parents[3]
+RULEBOOK_VERSION = "FS-2027-v1.1"
+
+
+class Label(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    by: str
+    verdict: Literal["allowed", "not_allowed", "not_specified"] | None
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    tier: Literal[1, 2, 3, 4]  # 1 lookup, 2 yes/no permission, 3 multi-rule reasoning, 4 design scenario
+    question: str
+    scenario: str | None = None
+    gold_verdict: Literal["allowed", "not_allowed", "not_specified"] | None  # null for tier 1
+    gold_answer: str
+    gold_rule_ids: list[str] = Field(min_length=1)
+    rulebook_version: str = RULEBOOK_VERSION
+    changed_direct: bool = False  # derived: a gold rule itself appears in the changelog
+    changed_via_ancestor: bool = False  # derived: an ancestor section/chapter of a gold rule does
+    source: Literal["claude_draft", "author"]
+    labels: list[Label] = []
+    status: Literal["draft", "verified"] = "draft"
+
+    @field_validator("gold_rule_ids")
+    @classmethod
+    def _normalise(cls, v: list[str]) -> list[str]:
+        return [normalize_rule_id(i) for i in v]
+
+    @model_validator(mode="after")
+    def _tier1_has_no_verdict(self) -> Question:
+        if (self.tier == 1) != (self.gold_verdict is None):
+            raise ValueError("gold_verdict must be null exactly for tier 1")
+        return self
+
+
+def load_questions(paths: list[Path]) -> list[Question]:
+    out: list[Question] = []
+    for p in paths:
+        for n, line in enumerate(p.read_text().splitlines(), 1):
+            if line.strip():
+                try:
+                    out.append(Question.model_validate_json(line))
+                except ValueError as e:
+                    raise ValueError(f"{p}:{n}: {e}") from e
+    ids = [q.id for q in out]
+    dupes = {i for i in ids if ids.count(i) > 1}
+    if dupes:
+        raise ValueError(f"duplicate question ids: {sorted(dupes)}")
+    return out
+
+
+def derive_flags(con: sqlite3.Connection, gold: list[str]) -> tuple[bool, bool]:
+    direct = via = False
+    for g in gold:
+        v = changed_versions(con, g)
+        direct |= bool(v["direct"])
+        via |= bool(v["ancestor"])
+    return direct, via
+
+
+def check(questions: list[Question], db: Path) -> list[str]:
+    """Problems (errors) and warnings found by comparing questions with the rule DB."""
+    con = sqlite3.connect(db)
+    problems: list[str] = []
+    for q in questions:
+        for g in q.gold_rule_ids:
+            row = con.execute("SELECT kind, figure_ids, figure_refs, has_table FROM nodes WHERE id=?", (g,)).fetchone()
+            if row is None or row[0] != "rule":
+                problems.append(f"ERROR {q.id}: gold rule {g} is not a rule in the DB")
+                continue
+            if json.loads(row[1]) or json.loads(row[2]):
+                problems.append(f"ERROR {q.id}: gold rule {g} is figure-dependent")
+            if row[3]:
+                problems.append(f"WARN  {q.id}: gold rule {g} contains a table (verify against the PDF)")
+        d, v = derive_flags(con, q.gold_rule_ids)
+        if (d, v) != (q.changed_direct, q.changed_via_ancestor):
+            problems.append(f"ERROR {q.id}: changed flags are {(q.changed_direct, q.changed_via_ancestor)}, "
+                            f"derived {(d, v)}; run --sync")
+        if q.rulebook_version != RULEBOOK_VERSION:
+            problems.append(f"ERROR {q.id}: rulebook_version {q.rulebook_version}")
+    return problems
+
+
+def sync(path: Path, db: Path) -> int:
+    """Rewrite ``path`` with changelog-derived flags (the only fields this touches)."""
+    con = sqlite3.connect(db)
+    qs = load_questions([path])
+    for q in qs:
+        q.changed_direct, q.changed_via_ancestor = derive_flags(con, q.gold_rule_ids)
+    path.write_text("".join(q.model_dump_json() + "\n" for q in qs))
+    return len(qs)
+
+
+def write_schema(path: Path) -> None:
+    path.write_text(json.dumps(Question.model_json_schema(), indent=2) + "\n")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--write-schema", action="store_true")
+    ap.add_argument("--check", type=Path)
+    ap.add_argument("--sync", type=Path)
+    ap.add_argument("--db", type=Path, default=ROOT / "data" / "rulebook.db")
+    a = ap.parse_args()
+    if a.write_schema:
+        write_schema(ROOT / "benchmark" / "schema.json")
+    if a.sync:
+        print(f"synced {sync(a.sync, a.db)} questions")
+    if a.check:
+        qs = load_questions([a.check])
+        problems = check(qs, a.db)
+        print("\n".join(problems) or "ok")
+        print(f"{len(qs)} questions, {sum(p.startswith('ERROR') for p in problems)} errors")
+        raise SystemExit(any(p.startswith("ERROR") for p in problems))
+
+
+if __name__ == "__main__":
+    main()

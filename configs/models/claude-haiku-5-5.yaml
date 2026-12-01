@@ -5,5 +5,7 @@ temperature: 0.0
 send_temperature: false
 effort: medium
 max_tokens: 16000
-# Prices apply to prompts up to 100K tokens (5x beyond); our prompts stay far below that.
+# UNVERIFIED prices, USD per million tokens (cached table, 2026-11-03); prices are higher beyond 100K-token
+# prompts, which we never reach. Set pricing_verified: true only after checking. Tokens are the primary metric.
 pricing: {input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125}
+pricing_verified: false

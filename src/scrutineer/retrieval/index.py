@@ -6,8 +6,10 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -60,6 +62,7 @@ def _fts_query(query: str) -> str | None:
 class RuleIndex:
     def __init__(self, db: Path, embedder: Embedder, settings: RetrievalSettings) -> None:
         self.con = sqlite3.connect(db, check_same_thread=False)
+        self._lock = threading.Lock()  # one connection and one embedder shared by worker threads
         self.embedder = embedder
         self.settings = settings
         rows = self.con.execute("SELECT id, vec FROM embeddings ORDER BY rowid").fetchall()
@@ -70,6 +73,10 @@ class RuleIndex:
         self.meta = dict(self.con.execute("SELECT key, value FROM meta").fetchall())
         self.rule_set = set(self.ids)
 
+    def q(self, sql: str, params: tuple[object, ...] = ()) -> list[tuple[Any, ...]]:
+        with self._lock:
+            return self.con.execute(sql, params).fetchall()
+
     def fingerprint(self) -> str:
         """Hash of everything that determines retrieval results (goes into the run's config hash)."""
         keys = ("pdf_sha256", "rulebook_version", "embeddings_sha256", "embedding_settings", "embedding_versions")
@@ -78,16 +85,17 @@ class RuleIndex:
     def search(self, query: str, k: int | None = None) -> list[Hit]:
         s = self.settings
         k = min(k or s.default_k, s.max_k if k is None else max(k, 1))
-        q = self.embedder.embed_query(query)
+        with self._lock:
+            q = self.embedder.embed_query(query)
         scores = self.matrix @ q
         dense = np.argsort(-scores)[: s.dense_top_n]
         dense_rank = {self.ids[i]: r for r, i in enumerate(dense)}
         bm25_rank: dict[str, int] = {}
         if fts := _fts_query(query):
-            rows = self.con.execute(
+            rows = self.q(
                 "SELECT id FROM rules_fts WHERE rules_fts MATCH ? ORDER BY bm25(rules_fts) LIMIT ?",
                 (fts, s.bm25_top_n),
-            ).fetchall()
+            )
             bm25_rank = {r[0]: i for i, r in enumerate(rows)}
         fused: dict[str, float] = {}
         for ranks in (dense_rank, bm25_rank):

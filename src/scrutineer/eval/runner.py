@@ -1,0 +1,205 @@
+"""Run one experiment config over a benchmark: ``repeats`` x questions, with full traces under ``runs/``.
+
+Run directory ``runs/<timestamp>_<name>_<hash8>/``:
+  config.resolved.json  everything that defines the run (model, system + rendered prompt, retrieval, index
+                        fingerprint, benchmark hashes, versions, git state) and ``config_hash``
+  traces.jsonl          one line per (question, repeat): prompt, every step's output, tool calls and results,
+                        tokens, latency, parameters actually sent (incl. temperature_sent), answering model
+  results.jsonl         per-question scores (see eval/metrics.py)
+  summary.json          aggregate (mean and spread over repeats)
+
+``config_hash`` covers model/system/prompt/retrieval/index/benchmark content and filters, not
+``repeats``/``limit``/``concurrency``/``budget_usd`` or the git state (recorded separately).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import platform
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import anthropic
+from pydantic import BaseModel, ConfigDict
+
+from ..agents.loop import AgentRun
+from ..agents.systems import RunResult, System, SystemConfig, format_question
+from ..config import ROOT, canonical_hash, git_state, load_named, load_yaml
+from ..env import load_dotenv
+from ..llm.base import LLM, ModelConfig, build_llm
+from ..retrieval.index import RuleIndex
+from ..retrieval.settings import RetrievalSettings
+from .aggregate import render_table, summarise
+from .benchmark import Question, load_questions
+from .cost import BudgetExceeded, CostTracker
+from .metrics import STATIC_KS, Score, score_run
+
+
+class ExperimentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    model: str
+    system: str
+    retrieval: str = "default"
+    benchmark: list[str]
+    statuses: list[str] | None = None  # e.g. ["verified"] for the real study; None = all
+    tiers: list[int] | None = None
+    limit: int | None = None
+    repeats: int = 3
+    concurrency: int = 4
+    budget_usd: float | None = None
+    overrides: dict[str, dict[str, Any]] = {}  # keys: model | system | retrieval (deep-merged into those configs)
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build_index(settings: RetrievalSettings, db: Path) -> RuleIndex:
+    from ..retrieval.embeddings import E5Embedder
+
+    return RuleIndex(db, E5Embedder(settings), settings)
+
+
+def select_questions(exp: ExperimentConfig) -> list[Question]:
+    qs = load_questions([ROOT / p for p in exp.benchmark])
+    if exp.statuses:
+        qs = [q for q in qs if q.status in exp.statuses]
+    if exp.tiers:
+        qs = [q for q in qs if q.tier in exp.tiers]
+    return qs[: exp.limit] if exp.limit else qs
+
+
+def resolve(exp: ExperimentConfig, index: RuleIndex, system_prompt: str) -> dict[str, Any]:
+    model = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
+    system = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
+    retrieval = RetrievalSettings(**load_named("retrieval", exp.retrieval, exp.overrides.get("retrieval")))
+    content = {
+        "model": model.model_dump(),
+        "system": {**system.model_dump(), "prompt_text": system_prompt},
+        "retrieval": retrieval.model_dump(),
+        "index_fingerprint": index.fingerprint(),
+        "benchmark": {p: _sha(ROOT / p) for p in exp.benchmark},
+        "filters": {"statuses": exp.statuses, "tiers": exp.tiers},
+    }
+    return {
+        "experiment": exp.model_dump(),
+        **content,
+        "config_hash": canonical_hash(content),
+        "versions": {"python": platform.python_version(), "anthropic_sdk": anthropic.__version__},
+        "git": git_state(),
+    }
+
+
+def _failed_result(msg: str) -> RunResult:
+    return RunResult(AgentRun(error=msg, stop="error"), [], [])
+
+
+def run_experiment(
+    exp_path: Path,
+    *,
+    limit: int | None = None,
+    repeats: int | None = None,
+    dry_run: bool = False,
+    out_root: Path | None = None,
+    llm: LLM | None = None,
+    index: RuleIndex | None = None,
+) -> Path | None:
+    load_dotenv(ROOT / ".env")
+    exp = ExperimentConfig(**load_yaml(exp_path))
+    if limit is not None:
+        exp.limit = limit
+    if repeats is not None:
+        exp.repeats = repeats
+    questions = select_questions(exp)
+    n_tasks = len(questions) * exp.repeats
+    if dry_run:
+        print(f"{exp.name}: {len(questions)} questions x {exp.repeats} repeats = {n_tasks} runs "
+              f"(model {exp.model}, system {exp.system}); no API calls made")
+        return None
+
+    settings = RetrievalSettings(**load_named("retrieval", exp.retrieval, exp.overrides.get("retrieval")))
+    index = index or build_index(settings, ROOT / "data" / "rulebook.db")
+    model_cfg = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
+    system_cfg = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
+    llm = llm or build_llm(model_cfg)
+    system = System(system_cfg, llm, index)
+    resolved = resolve(exp, index, system.prompt)
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = (out_root or ROOT / "runs") / f"{stamp}_{exp.name}_{resolved['config_hash'][:8]}"
+    run_dir.mkdir(parents=True)
+    (run_dir / "config.resolved.json").write_text(json.dumps(resolved, indent=2, default=str))
+
+    static = {q.id: index.recall_at(q.question + (" " + q.scenario if q.scenario else ""), q.gold_rule_ids, STATIC_KS)
+              for q in questions}
+    tracker = CostTracker(model_cfg.pricing, exp.budget_usd)
+    lock = threading.Lock()
+    scores: list[Score] = []
+    traces_f = (run_dir / "traces.jsonl").open("w")
+    results_f = (run_dir / "results.jsonl").open("w")
+    done = 0
+
+    def task(q: Question, repeat: int) -> tuple[Question, int, RunResult | None, float]:
+        try:
+            tracker.check()
+        except BudgetExceeded:
+            return q, repeat, None, 0.0
+        t0 = time.perf_counter()
+        try:
+            res = system.answer(q.question, q.scenario)
+        except Exception as e:  # keep the run going; the failure is recorded as an API/runtime error
+            res = _failed_result(f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
+        wall = time.perf_counter() - t0
+        tracker.add(res.run.usage)
+        return q, repeat, res, wall
+
+    tasks = [(q, r) for r in range(1, exp.repeats + 1) for q in questions]
+    skipped = 0
+    with ThreadPoolExecutor(max_workers=max(1, exp.concurrency)) as pool:
+        futures = [pool.submit(task, q, r) for q, r in tasks]
+        for fut in as_completed(futures):
+            q, repeat, res, wall = fut.result()
+            if res is None:
+                skipped += 1
+                continue
+            sc = score_run(q, res, repeat=repeat, wall_s=wall, pricing=model_cfg.pricing,
+                           known_rule_ids=index.rule_set, static_recall=static[q.id])
+            trace = {
+                "id": q.id, "repeat": repeat, "tier": q.tier,
+                "user_prompt": format_question(q.question, q.scenario),
+                "stop": res.run.stop, "error": res.run.error, "answer": dataclasses.asdict(res.run.answer)
+                if res.run.answer else None,
+                "retrieved_ids": res.retrieved_ids, "tool_log": res.tool_log, "wall_s": wall,
+                "steps": [dataclasses.asdict(s) for s in res.run.steps],
+            }
+            with lock:
+                scores.append(sc)
+                traces_f.write(json.dumps(trace, default=str, ensure_ascii=False) + "\n")
+                results_f.write(json.dumps(sc.to_dict(), default=str, ensure_ascii=False) + "\n")
+                traces_f.flush()
+                results_f.flush()
+                done += 1
+                tag = "ERR" if sc.api_error else ("FMT" if sc.format_error else ("ok " if sc.verdict_correct else "bad"))
+                print(f"[{done}/{n_tasks}] {q.id} r{repeat} {tag} in={sc.input_tokens} out={sc.output_tokens} "
+                      f"calls={sc.llm_calls} {wall:.1f}s", flush=True)
+    traces_f.close()
+    results_f.close()
+
+    records = sorted((s.to_dict() for s in scores), key=lambda r: (r["repeat"], r["id"]))
+    summary = summarise(records, model_cfg.pricing_verified)
+    summary["skipped_over_budget"] = skipped
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    print(f"\n{run_dir}\n")
+    print(render_table({exp.name: summary}))
+    if skipped:
+        print(f"\nWARNING: {skipped} runs skipped (budget ${exp.budget_usd} reached)")
+    return run_dir

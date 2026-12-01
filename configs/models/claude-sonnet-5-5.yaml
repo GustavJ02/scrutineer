@@ -5,5 +5,7 @@ temperature: 0.0        # kept for documentation; the Anthropic API rejects it, 
 send_temperature: false
 effort: medium
 max_tokens: 16000
-# USD per million tokens (Anthropic price table, cached 2026-11-03; verify before publishing numbers).
+# UNVERIFIED prices, USD per million tokens (from a cached price table, 2026-11-03). Set pricing_verified: true
+# only after checking them; until then cost columns are labelled unverified. Tokens are the primary metric.
 pricing: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
+pricing_verified: false

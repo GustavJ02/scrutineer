@@ -18,9 +18,8 @@ Tables are extracted from the PDF and may be misaligned; figures are not availab
 rules do not decide the question, say so.
 
 Finish by calling the submit_answer tool exactly once:
-- verdict: "allowed" if the rules permit the thing asked about or the described design complies; "not_allowed"
-  if they forbid it or the design violates a rule; "not_specified" if the rulebook does not decide the question;
-  "not_applicable" if the question asks for a value or fact rather than a yes/no judgement.
+- verdict: one of
+{{VERDICTS}}
 - answer: your answer. If the question asks for a specific value, give just the value with its unit
   (e.g. "25 mm"); otherwise one to three sentences.
 - cited_rule_ids: the ids of the rules you read and relied on, in the format "T 11.8.3". Cite the specific

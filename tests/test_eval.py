@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+from fakes import FakeLLM, submit
+
+from scrutineer.agents.loop import AgentRun
+from scrutineer.agents.systems import RunResult
+from scrutineer.eval.aggregate import render_table, summarise
+from scrutineer.eval.benchmark import Question, check, load_questions, sync
+from scrutineer.eval.metrics import id_match, score_run, score_verdict
+from scrutineer.eval.normalize import contains_match, exact_match, normalize_answer
+from scrutineer.eval.runner import run_experiment
+from scrutineer.llm.base import Pricing, ToolCall, Usage
+from scrutineer.retrieval.index import RuleIndex
+from scrutineer.verdicts import Verdict
+
+
+def q(**kw: object) -> Question:
+    base: dict[str, object] = dict(id="q1", tier=2, question="?", gold_verdict="allowed", gold_answer="yes",
+                                   gold_rule_ids=["A 1.1.1"], source="claude_draft")
+    return Question(**{**base, **kw})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("pred", list(Verdict))
+@pytest.mark.parametrize("gold", ["allowed", "not_allowed", "not_specified", None])
+def test_scorer_handles_all_four_verdicts(pred: Verdict, gold: str | None) -> None:
+    expected = Verdict.NOT_APPLICABLE if gold is None else Verdict(gold)
+    assert score_verdict(pred, gold) == (pred == expected)
+    assert not score_verdict(pred, gold, failed=True)  # failures are always wrong
+    assert not score_verdict(None, gold)
+
+
+def test_question_tier1_requires_null_verdict() -> None:
+    with pytest.raises(ValueError):
+        q(tier=1)  # tier 1 with a verdict
+    with pytest.raises(ValueError):
+        q(tier=2, gold_verdict=None)
+    assert q(tier=1, gold_verdict=None).gold_rule_ids == ["A 1.1.1"]
+
+
+def test_id_match_lenient_only_one_level_up() -> None:
+    m = id_match(["T 11.8"], ["T 11.8.3"])
+    assert m["strict_recall"] == 0.0 and m["lenient_recall"] == 1.0 and m["lenient_precision"] == 1.0
+    m = id_match(["T 11"], ["T 11.8.3"])
+    assert m["lenient_recall"] == 0.0 and m["lenient_precision"] == 0.0
+    m = id_match(["T 11.8.3", "T 1.1"], ["T 11.8.3", "T 11.8.4"])
+    assert m["strict_precision"] == 0.5 and m["strict_recall"] == 0.5
+    assert id_match([], ["A 1.1.1"])["strict_precision"] is None
+
+
+def test_normalize_tier1() -> None:
+    assert exact_match("2.0 millimetres.", "2 mm")
+    assert exact_match("11 320 mm4", "11320 mm⁴")
+    assert exact_match("173 mm2", "173 mm²")
+    assert exact_match("2,5 s", "2.5 s")
+    assert not exact_match("100 mm", "10 mm") and not contains_match("100 mm", "10 mm")
+    assert contains_match("The minimum is 25 mm.", "25 mm") and not exact_match("The minimum is 25 mm.", "25 mm")
+    assert normalize_answer("  “T 3.2.1”. ") == "t 3.2.1"
+
+
+def make_result(answer_calls: list[ToolCall], retrieval: bool = False, forced: bool = False) -> RunResult:
+    from scrutineer.agents.answer import parse_answer
+
+    run = AgentRun(usage=Usage(100, 20), step_limit_forced=forced)
+    run.answer = parse_answer(answer_calls[0].arguments) if answer_calls else None
+    run.format_error = run.answer is None
+    return RunResult(run, ["A 1.1.1"] if retrieval else [], [], retrieval)
+
+
+def test_score_run_fields() -> None:
+    res = make_result([submit("allowed", ["a 1.1.1", "Z 9.9.9"])], retrieval=True, forced=True)
+    s = score_run(q(), res, repeat=2, wall_s=1.5, pricing=Pricing(input=1.0, output=2.0),
+                  known_rule_ids={"A 1.1.1"}, static_recall={5: 1.0, 10: 1.0, 20: 1.0})
+    assert s.verdict_correct and s.n_hallucinated_ids == 1 and s.step_limit_forced and s.has_citation
+    assert s.strict_precision == 0.5 and s.strict_recall == 1.0 and s.trajectory_recall == 1.0
+    assert s.cost_usd == pytest.approx((100 * 1.0 + 20 * 2.0) / 1e6)
+    bad = score_run(q(), make_result([]), repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(),
+                    static_recall={})
+    assert bad.failed and bad.format_error and not bad.verdict_correct and bad.trajectory_recall is None
+    t1 = score_run(q(tier=1, gold_verdict=None, gold_answer="25 mm"), make_result([ToolCall("s", "submit_answer", {
+        "verdict": "not_applicable", "answer": "25.0 millimetres", "cited_rule_ids": []})]),
+        repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids=set(), static_recall={})
+    assert t1.verdict_correct and t1.em and t1.contains and not t1.has_citation
+
+
+def test_summarise_failures_and_excl_failed() -> None:
+    def rec(correct: bool, failed: bool, repeat: int) -> dict[str, object]:
+        return dict(id="x", tier=2, repeat=repeat, failed=failed, format_error=failed, api_error=False, stop="",
+                    step_limit_forced=False, verdict_correct=correct, cited=[], has_citation=False,
+                    n_hallucinated_ids=0, strict_precision=None, strict_recall=0.0, lenient_precision=None,
+                    lenient_recall=0.0, static_recall={}, trajectory_recall=None, em=None, contains=None,
+                    input_tokens=10, output_tokens=5, llm_calls=1, tool_rounds=0, latency_s=1.0, cost_usd=0.0)
+
+    recs = [rec(True, False, 1), rec(False, True, 1), rec(True, False, 2), rec(True, False, 2)]
+    s = summarise(recs, pricing_verified=False)
+    assert s["overall"]["verdict_accuracy"]["mean"] == pytest.approx((0.5 + 1.0) / 2)
+    assert s["overall"]["verdict_accuracy_excl_failed"]["mean"] == 1.0
+    assert s["overall"]["format_error_rate"]["mean"] == pytest.approx(0.25)
+    assert "(unverified prices)" in render_table({"a": s})
+    assert "unverified" not in render_table({"a": summarise(recs, pricing_verified=True)})
+
+
+def test_benchmark_check_and_sync(tmp_path: Path, index: RuleIndex) -> None:
+    f = tmp_path / "qs.jsonl"
+    f.write_text(q(gold_rule_ids=["A 1.1.2"]).model_dump_json() + "\n"
+                 + q(id="q2", gold_rule_ids=["A 1.1.3"]).model_dump_json() + "\n"
+                 + q(id="q3", gold_rule_ids=["A 9.9.9"]).model_dump_json() + "\n")
+    db = Path(index.con.execute("PRAGMA database_list").fetchone()[2])
+    problems = check(load_questions([f]), db)
+    assert any("q3" in p and "not a rule" in p for p in problems)
+    assert any("q2" in p and "figure-dependent" in p for p in problems)
+    assert any("q1" in p and "table" in p for p in problems)
+    assert any("q1" in p and "changed flags" in p for p in problems)  # A 1.1.2 is in the changelog
+    sync(f, db)
+    assert load_questions([f])[0].changed_direct
+
+
+def test_run_experiment_end_to_end(tmp_path: Path, index: RuleIndex) -> None:
+    qs = tmp_path / "qs.jsonl"
+    qs.write_text(q(gold_rule_ids=["A 1.1.1"]).model_dump_json() + "\n"
+                  + q(id="q2", tier=1, gold_verdict=None, gold_answer="ok", gold_rule_ids=["A 1.1.1"]).model_dump_json() + "\n")
+    exp = tmp_path / "exp.yaml"
+    exp.write_text(yaml.safe_dump({"name": "t", "model": "claude-haiku-5-5", "system": "closed_book",
+                                   "benchmark": [str(qs)], "repeats": 2, "concurrency": 2}))
+    script = [("", [submit("allowed", ["A 1.1.1"], "s1")]), ("", [submit("not_applicable", ["A 1.1.1"], "s2")])] * 2
+    llm = FakeLLM(script)
+    out = run_experiment(exp, out_root=tmp_path / "runs", llm=llm, index=index)
+    assert out is not None
+    cfg = json.loads((out / "config.resolved.json").read_text())
+    assert len(cfg["config_hash"]) == 64 and "Verdict" not in cfg["system"]["prompt_text"]
+    assert '"not_specified"' in cfg["system"]["prompt_text"]
+    results = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
+    traces = [json.loads(line) for line in (out / "traces.jsonl").read_text().splitlines()]
+    assert len(results) == len(traces) == 4
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["n_repeats"] == 2 and summary["totals"]["output_tokens"] == 4 * 5
+    assert all(r["step_limit_forced"] is False and "static_recall" in r for r in results)

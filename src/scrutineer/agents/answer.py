@@ -9,8 +9,7 @@ from typing import Any
 
 from ..llm.base import ToolSpec
 from ..rulebook.ids import normalize_rule_id
-
-VERDICTS = ("allowed", "not_allowed", "not_specified", "not_applicable")
+from ..verdicts import Verdict
 
 SUBMIT_ANSWER = ToolSpec(
     "submit_answer",
@@ -18,7 +17,7 @@ SUBMIT_ANSWER = ToolSpec(
     {
         "type": "object",
         "properties": {
-            "verdict": {"type": "string", "enum": list(VERDICTS)},
+            "verdict": {"type": "string", "enum": [v.value for v in Verdict]},
             "answer": {"type": "string"},
             "cited_rule_ids": {"type": "array", "items": {"type": "string"}},
         },
@@ -31,7 +30,7 @@ SUBMIT_ANSWER = ToolSpec(
 
 @dataclass
 class Answer:
-    verdict: str | None  # None for not_applicable
+    verdict: Verdict
     answer: str
     cited_rule_ids: list[str]
 
@@ -39,10 +38,10 @@ class Answer:
 def parse_answer(data: dict[str, Any]) -> Answer | None:
     """Validate a ``submit_answer`` payload; None if it is malformed."""
     verdict, answer, cited = data.get("verdict"), data.get("answer"), data.get("cited_rule_ids", [])
-    if verdict not in VERDICTS or not isinstance(answer, str) or not isinstance(cited, list):
+    if verdict not in {v.value for v in Verdict} or not isinstance(answer, str) or not isinstance(cited, list):
         return None
     ids = list(dict.fromkeys(normalize_rule_id(str(c)) for c in cited if str(c).strip()))
-    return Answer(None if verdict == "not_applicable" else str(verdict), answer.strip(), ids)
+    return Answer(Verdict(verdict), answer.strip(), ids)
 
 
 def answer_from_text(text: str) -> Answer | None:

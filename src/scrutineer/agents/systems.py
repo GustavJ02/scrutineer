@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from ..llm.base import LLM
 from ..retrieval.index import RuleIndex
 from ..retrieval.tools import RuleTools
+from ..verdicts import prompt_block
 from .loop import AgentRun, run_agent
 
 
@@ -26,7 +27,8 @@ class SystemConfig(BaseModel):
 
 
 def load_prompt(name: str) -> str:
-    return resources.files("scrutineer.agents.prompts").joinpath(name).read_text()
+    text = resources.files("scrutineer.agents.prompts").joinpath(name).read_text()
+    return text.replace("{{VERDICTS}}", prompt_block())
 
 
 def format_question(question: str, scenario: str | None) -> str:
@@ -38,6 +40,7 @@ class RunResult:
     run: AgentRun
     retrieved_ids: list[str]  # rule ids whose text was returned to the model (trajectory retrieval)
     tool_log: list[dict[str, Any]]
+    has_retrieval: bool = False
 
 
 class System:
@@ -55,4 +58,4 @@ class System:
             raise NotImplementedError(f"system type {self.cfg.type!r}")
         run = run_agent(self.llm, self.prompt, format_question(question, scenario), tools, self.cfg.max_steps)
         log = [vars(entry) for entry in tools.log] if tools else []
-        return RunResult(run, list(tools.seen) if tools else [], log)
+        return RunResult(run, list(tools.seen) if tools else [], log, tools is not None)

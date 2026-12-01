@@ -1,0 +1,121 @@
+"""Per-question scoring.
+
+Verdict: every predicted verdict (all four values) is compared with ``expected_verdict(gold)``; a format error or
+API error counts as wrong. Rule ids: strict = exact match; lenient also accepts a cited id exactly one level
+above a gold id (citing ``T 11.8`` for gold ``T 11.8.3`` is ok, ``T 11`` is not). Retrieval is scored twice:
+standalone retriever recall@k on the raw question (same for every setup) and trajectory recall (gold ids whose
+text the agent actually saw).
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from ..agents.systems import RunResult
+from ..llm.base import Pricing
+from ..rulebook.ids import parent_id
+from ..verdicts import Verdict, expected_verdict
+from .benchmark import Question
+from .normalize import contains_match, exact_match
+
+STATIC_KS = (5, 10, 20)
+
+
+def score_verdict(pred: Verdict | None, gold: str | None, *, failed: bool = False) -> bool:
+    """True iff the prediction equals the expected verdict. ``gold is None`` (tier 1) expects not_applicable;
+    a missing prediction (format/API failure) is wrong."""
+    return (not failed) and pred is not None and pred == expected_verdict(gold)
+
+
+def id_match(cited: list[str], gold: list[str]) -> dict[str, float | None]:
+    c, g = set(cited), set(gold)
+    gold_parents = {parent_id(x) for x in g}
+    strict_hit_c = c & g
+    len_hit_c = {x for x in c if x in g or x in gold_parents}
+    len_hit_g = {x for x in g if x in c or parent_id(x) in c}
+    return {
+        "strict_precision": len(strict_hit_c) / len(c) if c else None,
+        "strict_recall": len(strict_hit_c) / len(g) if g else None,
+        "lenient_precision": len(len_hit_c) / len(c) if c else None,
+        "lenient_recall": len(len_hit_g) / len(g) if g else None,
+    }
+
+
+@dataclass
+class Score:
+    id: str
+    tier: int
+    repeat: int
+    failed: bool  # no usable answer (format error, refusal or API error)
+    format_error: bool
+    api_error: bool
+    stop: str
+    step_limit_forced: bool
+    verdict_pred: str | None
+    verdict_gold: str
+    verdict_correct: bool
+    cited: list[str]
+    has_citation: bool
+    n_hallucinated_ids: int
+    strict_precision: float | None = None
+    strict_recall: float | None = None
+    lenient_precision: float | None = None
+    lenient_recall: float | None = None
+    static_recall: dict[str, float] = field(default_factory=dict)
+    trajectory_recall: float | None = None
+    n_retrieved: int = 0
+    em: bool | None = None
+    contains: bool | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0  # includes thinking tokens
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    llm_calls: int = 0
+    tool_rounds: int = 0
+    latency_s: float = 0.0
+    llm_latency_s: float = 0.0
+    cost_usd: float = 0.0
+    models: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def score_run(
+    q: Question,
+    result: RunResult,
+    *,
+    repeat: int,
+    wall_s: float,
+    pricing: Pricing,
+    known_rule_ids: set[str],
+    static_recall: dict[int, float],
+) -> Score:
+    run = result.run
+    ans = run.answer
+    api_error = run.error is not None
+    failed = ans is None
+    cited = ans.cited_rule_ids if ans else []
+    s = Score(
+        id=q.id, tier=q.tier, repeat=repeat, failed=failed, format_error=run.format_error and not api_error,
+        api_error=api_error, stop=run.stop, step_limit_forced=run.step_limit_forced,
+        verdict_pred=ans.verdict.value if ans else None,
+        verdict_gold=expected_verdict(q.gold_verdict).value,
+        verdict_correct=score_verdict(ans.verdict if ans else None, q.gold_verdict, failed=failed),
+        cited=cited, has_citation=bool(cited), n_hallucinated_ids=sum(1 for c in cited if c not in known_rule_ids),
+        static_recall={str(k): v for k, v in static_recall.items()},
+        n_retrieved=len(result.retrieved_ids),
+        input_tokens=run.usage.input_tokens, output_tokens=run.usage.output_tokens,
+        cache_read_tokens=run.usage.cache_read_tokens, cache_write_tokens=run.usage.cache_write_tokens,
+        llm_calls=run.n_calls, tool_rounds=run.tool_rounds, latency_s=wall_s, llm_latency_s=run.llm_latency_s,
+        cost_usd=run.usage.cost_usd(pricing), models=sorted(set(run.models)),
+    )
+    for k, v in id_match(cited, q.gold_rule_ids).items():
+        setattr(s, k, v)
+    if result.has_retrieval:
+        s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
+    if q.tier == 1:
+        s.em = bool(ans) and exact_match(ans.answer, q.gold_answer)
+        s.contains = bool(ans) and contains_match(ans.answer, q.gold_answer)
+    return s

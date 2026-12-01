@@ -75,12 +75,13 @@ class RuleTools:
 
     # -- helpers ---------------------------------------------------------------------------------------
     def _node(self, rid: str) -> tuple[str, str, str, str, int, bool, list[int], list[int]] | None:
-        row = self.index.con.execute(
+        rows = self.index.q(
             "SELECT kind, title, text, breadcrumb, page, has_table, figure_ids, figure_refs FROM nodes WHERE id=?",
             (rid,),
-        ).fetchone()
-        if row is None:
+        )
+        if not rows:
             return None
+        row = rows[0]
         return (row[0], row[1], row[2], row[3], row[4], bool(row[5]), json.loads(row[6]), json.loads(row[7]))
 
     def _render_rule(self, rid: str) -> str:
@@ -100,15 +101,11 @@ class RuleTools:
                 self.seen.append(i)
 
     def _children(self, rid: str) -> list[tuple[str, str, str, str]]:
-        return self.index.con.execute(
-            "SELECT id, kind, title, text FROM nodes WHERE parent_id=? ORDER BY ord", (rid,)
-        ).fetchall()
+        return self.index.q("SELECT id, kind, title, text FROM nodes WHERE parent_id=? ORDER BY ord", (rid,))
 
     def _suggest(self, rid: str) -> str:
         prefix = rid.rsplit(".", 1)[0] if "." in rid else rid.split(" ")[0]
-        rows = self.index.con.execute(
-            "SELECT id FROM nodes WHERE id LIKE ? ORDER BY ord LIMIT 8", (prefix + "%",)
-        ).fetchall()
+        rows = self.index.q("SELECT id FROM nodes WHERE id LIKE ? ORDER BY ord LIMIT 8", (prefix + "%",))
         return ", ".join(r[0] for r in rows)
 
     # -- tools -----------------------------------------------------------------------------------------
@@ -120,7 +117,8 @@ class RuleTools:
 
     def get_rule(self, rule_id: str) -> tuple[str, list[str]]:
         rid = normalize_rule_id(rule_id)
-        abbr = self.index.con.execute("SELECT meaning FROM abbreviations WHERE abbr=?", (rule_id.strip(),)).fetchone()
+        abbr = self.index.q("SELECT meaning FROM abbreviations WHERE abbr=?", (rule_id.strip(),))
+        abbr = abbr[0] if abbr else None
         node = self._node(rid)
         if node is None:
             if abbr:
@@ -129,7 +127,7 @@ class RuleTools:
             return f"No rule, section or chapter with id '{rule_id}'." + (f" Nearby ids: {hint}." if hint else ""), []
         kind = node[0]
         if kind == "rule":
-            refs = self.index.con.execute("SELECT dst FROM edges WHERE src=? AND resolved=1", (rid,)).fetchall()
+            refs = self.index.q("SELECT dst FROM edges WHERE src=? AND resolved=1", (rid,))
             extra = f"\nRefers to: {', '.join(r[0] for r in refs)}" if refs else ""
             return self._render_rule(rid) + extra, [rid]
         children = self._children(rid)
@@ -153,8 +151,8 @@ class RuleTools:
         rid = normalize_rule_id(rule_id)
         if self._node(rid) is None:
             return f"No rule with id '{rule_id}'.", []
-        out_ids = [r[0] for r in self.index.con.execute("SELECT dst FROM edges WHERE src=? AND resolved=1", (rid,))]
-        in_ids = [r[0] for r in self.index.con.execute("SELECT src FROM edges WHERE dst=?", (rid,))]
+        out_ids = [r[0] for r in self.index.q("SELECT dst FROM edges WHERE src=? AND resolved=1", (rid,))]
+        in_ids = [r[0] for r in self.index.q("SELECT src FROM edges WHERE dst=?", (rid,))]
         shown: list[str] = []
         parts = []
         if out_ids:
