@@ -30,7 +30,7 @@ import anthropic
 from pydantic import BaseModel, ConfigDict
 
 from ..agents.loop import AgentRun
-from ..agents.systems import RunResult, System, SystemConfig, format_question
+from ..agents.systems import RunResult, System, SystemConfig, format_question, usage_dict
 from ..config import ROOT, canonical_hash, git_state, load_named, load_yaml
 from ..env import load_dotenv
 from ..llm.base import LLM, ModelConfig, build_llm
@@ -78,13 +78,13 @@ def select_questions(exp: ExperimentConfig) -> list[Question]:
     return qs[: exp.limit] if exp.limit else qs
 
 
-def resolve(exp: ExperimentConfig, index: RuleIndex, system_prompt: str) -> dict[str, Any]:
+def resolve(exp: ExperimentConfig, index: RuleIndex, system_prompt: str, verifier_prompt: str | None = None) -> dict[str, Any]:
     model = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
     system = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
     retrieval = RetrievalSettings(**load_named("retrieval", exp.retrieval, exp.overrides.get("retrieval")))
     content = {
         "model": model.model_dump(),
-        "system": {**system.model_dump(), "prompt_text": system_prompt},
+        "system": {**system.model_dump(), "prompt_text": system_prompt, "verifier_prompt_text": verifier_prompt},
         "retrieval": retrieval.model_dump(),
         "index_fingerprint": index.fingerprint(),
         "benchmark": {p: _sha(ROOT / p) for p in exp.benchmark},
@@ -132,7 +132,7 @@ def run_experiment(
     system_cfg = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
     llm = llm or build_llm(model_cfg)
     system = System(system_cfg, llm, index)
-    resolved = resolve(exp, index, system.prompt)
+    resolved = resolve(exp, index, system.prompt, system.verifier_prompt)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_dir = (out_root or ROOT / "runs") / f"{stamp}_{exp.name}_{resolved['config_hash'][:8]}"
@@ -179,6 +179,8 @@ def run_experiment(
                 "stop": res.run.stop, "error": res.run.error, "answer": dataclasses.asdict(res.run.answer)
                 if res.run.answer else None,
                 "retrieved_ids": res.retrieved_ids, "tool_log": res.tool_log, "wall_s": wall,
+                "verification": res.verification,
+                "tokens_by_agent": {k: usage_dict(u) for k, u in (res.agent_usage or {}).items()},
                 "steps": [dataclasses.asdict(s) for s in res.run.steps],
             }
             with lock:

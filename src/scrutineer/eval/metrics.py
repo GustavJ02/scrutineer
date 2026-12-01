@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..agents.answer import Answer
 from ..agents.systems import RunResult
 from ..llm.base import Pricing
 from ..rulebook.ids import parent_id
@@ -80,9 +81,44 @@ class Score:
     llm_latency_s: float = 0.0
     cost_usd: float = 0.0
     models: list[str] = field(default_factory=list)
+    # tokens per agent (agent | verifier | revision); they sum to input_tokens / output_tokens
+    agent_input_tokens: int = 0
+    agent_output_tokens: int = 0
+    verifier_input_tokens: int = 0
+    verifier_output_tokens: int = 0
+    revision_input_tokens: int = 0
+    revision_output_tokens: int = 0
+    # single_verifier only (None for other setups): what the verifier decided and how the answer moved
+    verifier_decision: str | None = None  # accept | reject | error | skipped
+    verifier_reason: str | None = None
+    revision_attempted: bool | None = None
+    revision_failed: bool | None = None
+    verdict_initial: str | None = None
+    verdict_changed: bool | None = None
+    initial_verdict_correct: bool | None = None
+    initial_em: bool | None = None
+    initial_strict_precision: float | None = None
+    initial_strict_recall: float | None = None
+    initial_lenient_precision: float | None = None
+    initial_lenient_recall: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _score_verification(s: Score, q: Question, v: dict[str, Any]) -> None:
+    """Fill the verifier fields: the first answer is scored with the same scorer as the final one."""
+    s.verifier_decision, s.verifier_reason = v["decision"], v["reason"]
+    s.revision_attempted, s.revision_failed = v["revision_attempted"], v["revision_failed"]
+    s.verdict_changed = bool(v["verdict_changed"])
+    raw = v["initial_answer"]
+    init = Answer(Verdict(raw["verdict"]), raw["answer"], raw["cited_rule_ids"], raw.get("short_answer", "")) if raw else None
+    s.verdict_initial = init.verdict.value if init else None
+    s.initial_verdict_correct = score_verdict(init.verdict if init else None, q.gold_verdict, failed=init is None)
+    for k, val in id_match(init.cited_rule_ids if init else [], q.gold_rule_ids).items():
+        setattr(s, f"initial_{k}", val)
+    if q.tier == 1:
+        s.initial_em = bool(init) and exact_match(init.short_answer, q.gold_answer, q.accepted_answers)
 
 
 def score_run(
@@ -116,6 +152,13 @@ def score_run(
     )
     for k, v in id_match(cited, q.gold_rule_ids).items():
         setattr(s, k, v)
+    per_agent = result.agent_usage or {"agent": run.usage}
+    for name in ("agent", "verifier", "revision"):
+        u = per_agent.get(name)
+        setattr(s, f"{name}_input_tokens", u.input_tokens if u else 0)
+        setattr(s, f"{name}_output_tokens", u.output_tokens if u else 0)
+    if result.verification is not None:
+        _score_verification(s, q, result.verification)
     if result.has_retrieval and q.gold_rule_ids:  # undefined without gold rules
         s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
     if q.tier == 1:

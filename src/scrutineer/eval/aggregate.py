@@ -22,6 +22,49 @@ def _vals(recs: list[Record], key: str) -> list[float]:
     return [float(r[key]) for r in recs if r.get(key) is not None]
 
 
+def _verifier_metrics(recs: list[Record]) -> dict[str, float | None]:
+    """single_verifier metrics. Verdict-based fixed/broke use tiers 2-4 (a tier-1 verdict is almost always
+    not_applicable); tier 1 is reported on exact match. Verifier errors are excluded from the intervention
+    denominator and reported as their own rate."""
+    got = [r for r in recs if r.get("verifier_decision") is not None]
+    attempted = [r for r in got if r["verifier_decision"] != "skipped"]
+    verified = [r for r in got if r["verifier_decision"] in ("accept", "reject")]
+    rejects = [r for r in verified if r["verifier_decision"] == "reject"]
+    j_verified = [r for r in verified if r["tier"] >= 2]
+    j_rejects = [r for r in rejects if r["tier"] >= 2]
+    t1_rejects = [r for r in rejects if r["tier"] == 1]
+
+    def fixed(r: Record) -> bool:
+        return not r["initial_verdict_correct"] and r["verdict_correct"]
+
+    def broke(r: Record) -> bool:
+        return bool(r["initial_verdict_correct"]) and not r["verdict_correct"]
+
+    j_all = [r for r in recs if r["tier"] >= 2 and r.get("initial_verdict_correct") is not None]
+    t1_all = [r for r in recs if r["tier"] == 1 and r.get("initial_em") is not None]
+    out: dict[str, float | None] = {
+        "verifier_error_rate": _rate(attempted, lambda r: r["verifier_decision"] == "error"),
+        "intervention_rate": _rate(verified, lambda r: r["verifier_decision"] == "reject"),
+        "verdict_changed_rate": _rate(verified, lambda r: bool(r["verdict_changed"])),
+        "revision_failed_rate": _rate(rejects, lambda r: bool(r["revision_failed"])),
+        "interventions_t2_4": float(len(j_rejects)) if got else None,
+        "intervention_fixed_rate": _rate(j_rejects, fixed),
+        "intervention_broke_rate": _rate(j_rejects, broke),
+        "net_fixes_per_verified_t2_4": ((sum(map(fixed, j_rejects)) - sum(map(broke, j_rejects))) / len(j_verified))
+        if j_verified else None,
+        "tier1_em_fixed_rate": _rate(t1_rejects, lambda r: not r["initial_em"] and bool(r["em"])),
+        "tier1_em_broke_rate": _rate(t1_rejects, lambda r: bool(r["initial_em"]) and not r["em"]),
+        "initial_verdict_accuracy": _rate(j_all, lambda r: bool(r["initial_verdict_correct"])),
+        "initial_tier1_exact_match": _rate(t1_all, lambda r: bool(r["initial_em"])),
+    }
+    for key in ("strict_precision", "strict_recall", "lenient_precision", "lenient_recall"):
+        out[f"initial_{key}"] = _mean(_vals(got, f"initial_{key}"))
+    for name in ("agent", "verifier", "revision"):
+        out[f"{name}_input_tokens_per_q"] = _mean(_vals(recs, f"{name}_input_tokens"))
+        out[f"{name}_output_tokens_per_q"] = _mean(_vals(recs, f"{name}_output_tokens"))
+    return out
+
+
 def metrics_for(recs: list[Record]) -> dict[str, float | None]:
     judged = [r for r in recs if r["tier"] >= 2]
     tier1 = [r for r in recs if r["tier"] == 1]
@@ -54,6 +97,7 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "latency_p50_s": statistics.median(lat) if lat else None,
         "cost_usd_per_q": _mean(_vals(recs, "cost_usd")),
     }
+    m.update(_verifier_metrics(recs))
     for k in ("5", "10", "20"):
         m[f"static_recall@{k}"] = _mean([r["static_recall"][k] for r in recs if k in r["static_recall"]])
     return m
@@ -108,11 +152,21 @@ PRIMARY_ROWS = [
 ]
 
 
+VERIFIER_ROWS = [
+    "verifier_error_rate", "intervention_rate", "verdict_changed_rate", "revision_failed_rate", "interventions_t2_4",
+    "intervention_fixed_rate", "intervention_broke_rate", "net_fixes_per_verified_t2_4", "tier1_em_fixed_rate",
+    "tier1_em_broke_rate", "initial_verdict_accuracy", "initial_tier1_exact_match", "initial_strict_precision",
+    "initial_strict_recall", "initial_lenient_precision", "initial_lenient_recall",
+    "agent_input_tokens_per_q", "agent_output_tokens_per_q", "verifier_input_tokens_per_q",
+    "verifier_output_tokens_per_q", "revision_input_tokens_per_q", "revision_output_tokens_per_q",
+]
+
+
 def _fmt(cell: dict[str, Any] | None, key: str) -> str:
     if not cell or cell.get("mean") is None:
         return "n/a"
     mean, std = cell["mean"], cell["std"]
-    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q"}:
+    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q", "interventions_t2_4"}:
         base = f"{mean:,.1f}" if mean < 100 else f"{mean:,.0f}"
         return base + (f" ± {std:.1f}" if std is not None else "")
     if key == "cost_usd_per_q":
@@ -122,6 +176,12 @@ def _fmt(cell: dict[str, Any] | None, key: str) -> str:
 
 def render_table(summaries: dict[str, dict[str, Any]], group: str = "overall") -> str:
     names = list(summaries)
+    has_verifier = any(
+        (s["overall"] if group == "overall" else s["by_tier"].get(group, {})).get("intervention_rate", {}).get("mean")
+        is not None or (s["overall"].get("verifier_error_rate") or {}).get("mean") is not None
+        for s in summaries.values()
+    )
+    rows = PRIMARY_ROWS + (VERIFIER_ROWS if has_verifier else [])
 
     def cell(name: str, key: str) -> str:
         s = summaries[name]
@@ -131,7 +191,7 @@ def render_table(summaries: dict[str, dict[str, Any]], group: str = "overall") -
         return text + (" (unverified prices)" if key == "cost_usd_per_q" and not s["pricing_verified"] and c else "")
 
     lines = ["| metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
-    for key in PRIMARY_ROWS:
+    for key in rows:
         lines.append(f"| {key} | " + " | ".join(cell(n, key) for n in names) + " |")
     reps = ", ".join(f"{n}: {s['n_repeats']} repeats" for n, s in summaries.items())
     return "\n".join(lines) + f"\n\n(mean ± std over repeats; {reps}; tokens per question include thinking)"
