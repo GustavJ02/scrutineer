@@ -17,6 +17,31 @@ from scrutineer.rulebook.store import changed_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Part A sections/rules about how the rules themselves are interpreted and applied. They bear on what
+# `not_specified` should mean (e.g. whether a rulebook that is silent still lets officials rule on intent).
+INTERPRETATION_SECTIONS = ["A 3.1", "A 3.5", "A 3.6"]
+INTERPRETATION_RULES = ["A 3.7.1"]  # protests may concern a rule interpretation
+INTERPRETATION_WORDS = ("interpret", "intent", "clarif", "ambigu", "spirit", "not covered", "rules question")
+
+
+def interpretation_section(con: sqlite3.Connection) -> list[str]:
+    out = ["# Part A: rules about interpreting the rules", "",
+           "Read these before deciding what `not_specified` means. Selected sections: "
+           + ", ".join(f"{i} ({con.execute('SELECT title FROM nodes WHERE id=?', (i,)).fetchone()[0]})"
+                       for i in INTERPRETATION_SECTIONS) + f"; plus {', '.join(INTERPRETATION_RULES)}.", ""]
+    ids: list[str] = []
+    for sec in INTERPRETATION_SECTIONS:
+        ids += [r[0] for r in con.execute("SELECT id FROM nodes WHERE parent_id=? AND kind='rule' ORDER BY ord", (sec,))]
+    ids += INTERPRETATION_RULES
+    for rid in ids:
+        page, text = con.execute("SELECT page, text FROM nodes WHERE id=?", (rid,)).fetchone()
+        out += [f"> **{rid}** (PDF p.{page})", ">", *[f"> {ln}" for ln in re.sub(r"\n{2,}", "\n", text).splitlines()], ""]
+    others = [r[0] for r in con.execute("SELECT id, text FROM nodes WHERE part='A' AND kind='rule' ORDER BY ord")
+              if r[0] not in ids and any(w in r[1].lower() for w in INTERPRETATION_WORDS)]
+    out += ["Other part A rules whose text mentions " + ", ".join(f"'{w}'" for w in INTERPRETATION_WORDS)
+            + " (ids only, not selected above): " + (", ".join(others) or "none"), "", "---", ""]
+    return out
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -28,6 +53,7 @@ def main() -> None:
     out = [f"# Review sheet: {a.file.name}", "",
            "Check each gold verdict, answer and rule list against the PDF. Tick when verified; only you set "
            "`status: verified` in the JSONL.", ""]
+    out += interpretation_section(con)
     for q in load_questions([a.file]):
         out += [f"## {q.id} (tier {q.tier}, {q.source}, {q.status}) - [ ] verified", "",
                 f"**Question:** {q.question}", ""]
