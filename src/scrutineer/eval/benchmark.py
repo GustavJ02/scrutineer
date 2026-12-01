@@ -21,9 +21,15 @@ RULEBOOK_VERSION = "FS-2027-v1.1"
 
 
 class Label(BaseModel):
+    """An independent annotation of a question. ``verdict`` is null for tier-1 lookups; ``short_answer`` and
+    ``rule_ids`` are null when the annotator did not give them (an empty ``rule_ids`` list means "no rule needs
+    checking")."""
+
     model_config = ConfigDict(extra="forbid")
     by: str
     verdict: Literal["allowed", "not_allowed", "not_specified"] | None
+    short_answer: str | None = None
+    rule_ids: list[str] | None = None
 
 
 class Question(BaseModel):

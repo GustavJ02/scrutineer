@@ -1,0 +1,240 @@
+"""Blind review sheets and independent labels.
+
+``render_blind_sheet`` writes the questions and the text of the draft gold rules plus the rules they cross-
+reference (merged and in rulebook order, so the draft gold set cannot be read off the sheet), with empty fields
+for the reviewer's verdict, short answer and rule ids. ``parse_sheet`` reads the filled-in sheet,
+``add_labels`` stores it as a separate ``labels`` entry and ``agreement`` compares it with the draft (gold) labels.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..rulebook.ids import normalize_rule_id
+from .benchmark import Label, Question, load_questions
+from .normalize import exact_match
+
+VERDICT_VALUES = ("allowed", "not_allowed", "not_specified")
+_NONE_WORDS = {"", "null", "none", "n/a", "na", "-", "not_applicable"}
+
+
+# ---------------------------------------------------------------------------------------------- rendering
+def _rule_block(con: sqlite3.Connection, rid: str) -> str:
+    page, text, has_table, fig_caps, fig_refs = con.execute(
+        "SELECT page, text, has_table, figure_ids, figure_refs FROM nodes WHERE id=?", (rid,)
+    ).fetchone()
+    notes = []
+    if has_table:
+        notes.append("contains a table; extracted text, check the PDF")
+    figs = sorted(set(json.loads(fig_caps)) | set(json.loads(fig_refs)))
+    if figs:
+        notes.append("refers to " + ", ".join(f"Figure {n}" for n in figs))
+    note = f" [{'; '.join(notes)}]" if notes else ""
+    body = [f"> {ln}" for ln in re.sub(r"\n{2,}", "\n", text).splitlines()]
+    return "\n".join([f"> **{rid}** (PDF p.{page}){note}", ">", *body, ""])
+
+
+def reading_pool(con: sqlite3.Connection, gold: list[str]) -> tuple[list[str], list[str]]:
+    """Rule ids to show (gold plus the rules they cite, in rulebook order) and cited non-rule nodes."""
+    ids = set(gold)
+    others: set[str] = set()
+    for g in gold:
+        for (dst,) in con.execute("SELECT dst FROM edges WHERE src=? AND resolved=1", (g,)):
+            kind = con.execute("SELECT kind FROM nodes WHERE id=?", (dst,)).fetchone()[0]
+            (ids if kind == "rule" else others).add(dst)
+    ordered = [r[0] for r in con.execute("SELECT id FROM nodes WHERE kind='rule' ORDER BY ord") if r[0] in ids]
+    return ordered, sorted(others)
+
+
+INSTRUCTIONS = """\
+# Blind review sheet
+
+The draft verdicts, answers and gold rule ids are hidden. For each question, read the text below and fill in the
+three fields. The text is the draft gold rules, the rules they cross-reference{extra}, merged and shown in
+rulebook order, so which rules the draft relied on is not shown. The draft may have missed relevant rules, so
+search the PDF too.
+
+- `verdict`: `allowed`, `not_allowed` or `not_specified` (leave empty for tier-1 lookups). See
+  `benchmark/README.md` for the definitions; the corpus is the rules PDF only.
+- `short_answer`: for tier-1 lookups, only the value with its unit (e.g. `25 mm`); otherwise optional.
+- `rule_ids`: comma-separated leaf rule ids that justify your verdict, e.g. `T 11.8.3, T 11.9.1`. Write `none` if
+  no rule needs to be checked (only for `not_specified`). Empty means "not answered".
+
+Edit only the text after each colon. Import with `python scripts/import_labels.py <this file>`.
+"""
+
+
+def render_blind_sheet(
+    questions: list[Question],
+    con: sqlite3.Connection,
+    extra_hits: Callable[[Question], list[str]] | None = None,
+) -> str:
+    """``extra_hits(q)`` returns additional rule ids (e.g. top search hits) to mix into the shown rules. Without
+    them, a gold rule that cites nothing makes the shown set equal to the draft gold set."""
+    extra_text = ", and a few search hits for the question" if extra_hits else ""
+    out = [INSTRUCTIONS.format(extra=extra_text)]
+    for q in questions:
+        out += [f"## {q.id} · tier {q.tier}", "", f"**Question:** {q.question}", ""]
+        if q.scenario:
+            out += [f"**Scenario:** {q.scenario}", ""]
+        pool, others = reading_pool(con, q.gold_rule_ids)
+        if extra_hits:
+            more = {r for r in extra_hits(q) if r not in pool}
+            pool = [r[0] for r in con.execute("SELECT id FROM nodes WHERE kind='rule' ORDER BY ord") if r[0] in set(pool) | more]
+        out += ["### Rule text", ""]
+        if pool:
+            out += [_rule_block(con, r) for r in pool]
+        else:
+            out += ["(no rule text pre-selected; search the PDF)", ""]
+        if others:
+            out += [f"_Also cited by these rules (not expanded): {', '.join(others)}_", ""]
+        out += ["### Your labels", "", "- verdict:", "- short_answer:", "- rule_ids:", "", "---", ""]
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------------------------------------ parsing
+@dataclass
+class ParsedLabel:
+    verdict: str | None  # None for tier 1 or unanswered
+    short_answer: str | None
+    rule_ids: list[str] | None
+    answered: bool = True
+
+
+def parse_sheet(text: str, questions: list[Question]) -> tuple[dict[str, ParsedLabel], list[str]]:
+    """Returns (labels by question id, problems). Questions with all fields empty are left out."""
+    tiers = {q.id: q.tier for q in questions}
+    labels: dict[str, ParsedLabel] = {}
+    problems: list[str] = []
+    for chunk in re.split(r"^## ", text, flags=re.M)[1:]:
+        qid = chunk.split(" ", 1)[0].strip()
+        if qid not in tiers:
+            problems.append(f"unknown question id {qid!r}")
+            continue
+
+        def field_of(name: str, chunk: str = chunk) -> str | None:
+            m = re.search(rf"^- {name}:[ \t]*(.*)$", chunk, flags=re.M)
+            return m.group(1).strip().strip("`") if m else None
+
+        verdict_raw, short_raw, ids_raw = field_of("verdict"), field_of("short_answer"), field_of("rule_ids")
+        if verdict_raw is None or short_raw is None or ids_raw is None:
+            problems.append(f"{qid}: a field line (verdict / short_answer / rule_ids) is missing")
+            continue
+        if not (verdict_raw or short_raw or ids_raw):
+            continue  # not labelled
+        v = verdict_raw.lower().replace(" ", "_")
+        if tiers[qid] == 1:
+            verdict: str | None = None
+            if v not in _NONE_WORDS:
+                problems.append(f"{qid}: tier-1 questions have no verdict; ignoring {verdict_raw!r}")
+        elif v in VERDICT_VALUES:
+            verdict = v
+        else:
+            problems.append(f"{qid}: verdict {verdict_raw!r} is not one of {VERDICT_VALUES}")
+            continue
+        ids: list[str] | None
+        if ids_raw == "":
+            ids = None
+        elif ids_raw.lower() in {"none", "(none)"}:
+            ids = []
+        else:
+            ids = list(dict.fromkeys(normalize_rule_id(x) for x in re.split(r"[,;]", ids_raw) if x.strip()))
+        labels[qid] = ParsedLabel(verdict, short_raw or None, ids)
+    return labels, problems
+
+
+def add_labels(path: Path, labels: dict[str, ParsedLabel], by: str) -> int:
+    """Store ``labels`` as the entry ``by`` (replacing a previous entry by the same annotator). Touches nothing
+    else: gold fields, source and status stay as they are."""
+    qs = load_questions([path])
+    n = 0
+    for q in qs:
+        if q.id in labels:
+            lab = labels[q.id]
+            q.labels = [x for x in q.labels if x.by != by] + [
+                Label(by=by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids)  # type: ignore[arg-type]
+            ]
+            n += 1
+    path.write_text("".join(q.model_dump_json() + "\n" for q in qs))
+    return n
+
+
+# ---------------------------------------------------------------------------------------------- agreement
+@dataclass
+class Agreement:
+    by: str
+    n_questions: int = 0
+    verdict_pairs: list[tuple[str, str, str]] = field(default_factory=list)  # (id, draft, reviewer)
+    tier1: list[tuple[str, str, str, bool]] = field(default_factory=list)  # (id, draft, reviewer, match)
+    ids: list[tuple[str, list[str], list[str]]] = field(default_factory=list)  # (id, draft, reviewer)
+
+
+def agreement(questions: list[Question], by: str) -> Agreement:
+    """Compare reviewer ``by`` with the draft labels (gold fields) of ``claude_draft`` questions."""
+    a = Agreement(by)
+    for q in questions:
+        lab = next((x for x in q.labels if x.by == by), None)
+        if lab is None or q.source != "claude_draft":
+            continue
+        a.n_questions += 1
+        if q.tier >= 2 and lab.verdict is not None and q.gold_verdict is not None:
+            a.verdict_pairs.append((q.id, q.gold_verdict, lab.verdict))
+        if q.tier == 1 and lab.short_answer:
+            a.tier1.append((q.id, q.gold_answer, lab.short_answer, exact_match(lab.short_answer, q.gold_answer)))
+        if lab.rule_ids is not None:
+            a.ids.append((q.id, q.gold_rule_ids, lab.rule_ids))
+    return a
+
+
+def cohen_kappa(pairs: list[tuple[str, str, str]]) -> float | None:
+    n = len(pairs)
+    if n == 0:
+        return None
+    po = sum(d == r for _, d, r in pairs) / n
+    dc, rc = Counter(d for _, d, _ in pairs), Counter(r for _, _, r in pairs)
+    pe = sum(dc[k] * rc[k] for k in set(dc) | set(rc)) / n**2
+    return None if pe == 1 else (po - pe) / (1 - pe)
+
+
+def render_agreement(a: Agreement) -> str:
+    out = [f"# Agreement of `{a.by}` with the claude_draft labels", "", f"Labelled questions compared: {a.n_questions}", ""]
+    vp = a.verdict_pairs
+    if vp:
+        agree = sum(d == r for _, d, r in vp)
+        k = cohen_kappa(vp)
+        out += [f"## Verdicts (tiers 2-4): {agree}/{len(vp)} agree ({agree / len(vp):.0%}); Cohen's kappa "
+                + (f"{k:.2f}" if k is not None else "undefined"), ""]
+        values = list(VERDICT_VALUES)
+        out += ["| draft \\ " + a.by + " | " + " | ".join(values) + " |", "|---|" + "---|" * len(values)]
+        for d in values:
+            out.append(f"| {d} | " + " | ".join(str(sum(1 for _, dd, rr in vp if dd == d and rr == r)) for r in values) + " |")
+        out += [""]
+        for d in values:
+            rows = [x for x in vp if x[1] == d]
+            if rows:
+                out.append(f"- draft `{d}`: {sum(1 for _, _, r in rows if r == d)}/{len(rows)} confirmed")
+        out += ["", "Disagreements:"] + [f"- {i}: draft `{d}`, {a.by} `{r}`" for i, d, r in vp if d != r] + [""]
+        if all(d == r for _, d, r in vp):
+            out[-2:] = ["Disagreements: none", ""]
+    else:
+        out += ["## Verdicts: none labelled", ""]
+    if a.tier1:
+        agree = sum(m for *_, m in a.tier1)
+        out += [f"## Tier-1 short answers (normalised exact match): {agree}/{len(a.tier1)} agree", ""]
+        out += [f"- {i}: draft `{d}`, {a.by} `{r}`" for i, d, r, m in a.tier1 if not m] or ["Disagreements: none"]
+        out += [""]
+    if a.ids:
+        same = sum(set(d) == set(r) for _, d, r in a.ids)
+        jac = [len(set(d) & set(r)) / len(set(d) | set(r)) if (d or r) else 1.0 for _, d, r in a.ids]
+        out += [f"## Rule ids: {same}/{len(a.ids)} identical sets; mean Jaccard {sum(jac) / len(jac):.2f}", ""]
+        for i, d, r in a.ids:
+            if set(d) != set(r):
+                out.append(f"- {i}: draft-only {sorted(set(d) - set(r)) or '-'}, {a.by}-only {sorted(set(r) - set(d)) or '-'}")
+        out += [""]
+    return "\n".join(out)

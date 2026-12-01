@@ -2,6 +2,7 @@
   "$defs": {
     "Label": {
       "additionalProperties": false,
+      "description": "An independent annotation of a question. ``verdict`` is null for tier-1 lookups; ``short_answer`` and\n``rule_ids`` are null when the annotator did not give them (an empty ``rule_ids`` list means \"no rule needs\nchecking\").",
       "properties": {
         "by": {
           "title": "By",
@@ -22,6 +23,33 @@
             }
           ],
           "title": "Verdict"
+        },
+        "short_answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Short Answer"
+        },
+        "rule_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rule Ids"
         }
       },
       "required": [

@@ -2,7 +2,8 @@
 """Render a benchmark file as a review sheet (question, gold label, full text of every gold rule) for checking
 labels by hand. Output goes to data/ (gitignored) because it quotes rule text.
 
-    python scripts/review_sheet.py benchmark/questions/seed.jsonl
+    python scripts/review_sheet.py benchmark/questions/seed.jsonl           # with the draft labels
+    python scripts/review_sheet.py benchmark/questions/seed.jsonl --blind   # without them, plus empty fields
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import sqlite3
 from pathlib import Path
 
 from scrutineer.eval.benchmark import load_questions
+from scrutineer.eval.labels import render_blind_sheet
 from scrutineer.rulebook.store import changed_versions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,8 +50,34 @@ def main() -> None:
     ap.add_argument("file", type=Path)
     ap.add_argument("--db", type=Path, default=ROOT / "data" / "rulebook.db")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--blind", action="store_true",
+                    help="hide draft verdict/answer/gold ids; add empty fields for your own labels")
+    ap.add_argument("--extra-hits", type=int, default=4,
+                    help="with --blind: extra top search-hit rules per question mixed into the shown rules, so the "
+                    "draft gold set cannot be read off the sheet (0 = only gold rules and their cross-references)")
     a = ap.parse_args()
     con = sqlite3.connect(a.db)
+    if a.blind:
+        dest = a.out or ROOT / "data" / f"review_{a.file.stem}_blind.md"
+        hits = None
+        if a.extra_hits > 0:
+            import yaml
+
+            from scrutineer.retrieval.embeddings import E5Embedder
+            from scrutineer.retrieval.index import RuleIndex
+            from scrutineer.retrieval.settings import RetrievalSettings
+
+            settings = RetrievalSettings(**yaml.safe_load((ROOT / "configs" / "retrieval" / "default.yaml").read_text()))
+            index = RuleIndex(a.db, E5Embedder(settings), settings)
+
+            def hits(q):  # type: ignore[no-redef]
+                gold = set(q.gold_rule_ids)
+                found = [h.id for h in index.search(q.question + (" " + q.scenario if q.scenario else ""), 10)]
+                return [r for r in found if r not in gold][: a.extra_hits]
+
+        dest.write_text(render_blind_sheet(load_questions([a.file]), con, hits))
+        print(f"wrote {dest}")
+        return
     out = [f"# Review sheet: {a.file.name}", "",
            "Check each gold verdict, answer and rule list against the PDF. Tick when verified; only you set "
            "`status: verified` in the JSONL.", ""]
