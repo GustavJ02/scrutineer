@@ -77,6 +77,13 @@ def _orchestrator_metrics(recs: list[Record]) -> dict[str, float | None]:
         "routing_failed_rate": _rate(got, lambda r: bool(r["routing_failed"])),
         "routing_truncated_rate": _rate(got, lambda r: bool(r["routing_truncated"])),
         "specialist_failure_rate": (sum(r["n_specialists_failed"] for r in got) / n_spec) if n_spec else None,
+        # overlap and speed-up are defined for questions with two or more specialists
+        "retrieval_overlap_share": _mean(_vals(got, "retrieval_overlap_share")),
+        "redundant_retrieval_share": _mean(_vals(got, "redundant_retrieval_share")),
+        "specialists_wall_s": _mean(_vals(got, "specialists_wall_s")),
+        "specialists_sum_s": _mean(_vals(got, "specialists_sum_s")),
+        "specialist_parallel_speedup": _mean([r["specialists_sum_s"] / r["specialists_wall_s"] for r in got
+                                              if r.get("n_parts", 0) >= 2 and r.get("specialists_wall_s")]),
     }
     for name in ("router", "specialist", "merger"):
         out[f"{name}_input_tokens_per_q"] = _mean(_vals(got, f"{name}_input_tokens"))
@@ -184,7 +191,8 @@ VERIFIER_ROWS = [
 
 ORCHESTRATOR_ROWS = [
     "parts_selected_per_q", "multi_part_rate", "routing_recall", "routing_all_gold_parts_rate", "routing_failed_rate",
-    "routing_truncated_rate", "specialist_failure_rate", "router_input_tokens_per_q", "router_output_tokens_per_q",
+    "routing_truncated_rate", "specialist_failure_rate", "retrieval_overlap_share", "redundant_retrieval_share",
+    "specialists_wall_s", "specialists_sum_s", "specialist_parallel_speedup", "router_input_tokens_per_q", "router_output_tokens_per_q",
     "specialist_input_tokens_per_q", "specialist_output_tokens_per_q", "merger_input_tokens_per_q",
     "merger_output_tokens_per_q",
 ]

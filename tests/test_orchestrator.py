@@ -14,7 +14,8 @@ from scrutineer.retrieval.tools import RuleTools
 from scrutineer.verdicts import DEFINITIONS, Verdict
 
 CFG = SystemConfig(name="so", type="single_orchestrator", prompt="specialist.md", orchestrator_prompt="orchestrator.md",
-                   merger_prompt="merger.md", max_steps=3, max_parts=2)
+                   merger_prompt="merger.md", max_steps=3, max_parts=2,
+                   parallel_specialists=False)  # scripted fakes need a fixed call order; see the concurrency tests
 
 
 def q(gold: list[str], verdict: str = "allowed") -> Question:
@@ -174,3 +175,93 @@ def test_orchestrator_config_validation(index: RuleIndex) -> None:
         System(CFG.model_copy(update={"orchestrator_prompt": None}), FakeLLM([]), index)
     with pytest.raises(ValueError, match="rule index"):
         System(CFG, FakeLLM([]), None)
+
+
+# ----------------------------------------------------------------------------------- concurrency, timing, overlap
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from scrutineer.llm.base import LLM, LLMResponse, ModelConfig, Usage  # noqa: E402
+
+
+class ByAgentLLM(LLM):
+    """Answers by which agent is asking (found from its system prompt), so the call order does not matter.
+    ``barrier`` makes every specialist wait for the others: it only passes if they really run concurrently."""
+
+    def __init__(self, scripts: dict[str, list], delay: float = 0.0, barrier: threading.Barrier | None = None) -> None:
+        super().__init__(ModelConfig(name="f", provider="anthropic", model_id="f"))
+        self.scripts, self.delay, self.barrier = {k: list(v) for k, v in scripts.items()}, delay, barrier
+        self.lock = threading.Lock()
+        self.threads: set[int] = set()
+
+    def complete(self, system, messages, tools):  # type: ignore[no-untyped-def]
+        key = "router" if "You route questions" in system else "merger" if "You write the final answer" in system else (
+            next(f"specialist:{p}" for p in PART_ORDER if f"specialist for part {p} " in system))
+        if key.startswith("specialist"):
+            self.threads.add(threading.get_ident())
+            if self.barrier is not None and len(messages) == 1:
+                self.barrier.wait(timeout=5)  # BrokenBarrierError if the specialists are not concurrent
+            time.sleep(self.delay)
+        with self.lock:
+            text, calls = self.scripts[key].pop(0)
+        return LLMResponse(text, calls, Usage(10, 5), "tool_use" if calls else "end_turn", "f", 0.01)
+
+
+PAR = CFG.model_copy(update={"parallel_specialists": True})
+
+
+def test_specialists_run_concurrently_and_results_keep_part_order(index: RuleIndex) -> None:
+    llm = ByAgentLLM({
+        "router": [("", [routing(["EV", "A"])])],
+        "specialist:A": [spec_get("A 1.1.1", "ga"), ("", [submit("allowed", ["A 1.1.1"], "sa")])],
+        "specialist:EV": [spec_get("EV 1.1.1", "ge"), ("", [submit("not_allowed", ["EV 1.1.1"], "se")])],
+        "merger": [("", [submit("not_allowed", ["EV 1.1.1"], "sm")])],
+    }, delay=0.15, barrier=threading.Barrier(2))
+    res = System(PAR, llm, index).answer("Is it?", None)
+    assert len(llm.threads) == 2  # two specialists, two threads
+    assert res.run.answer.verdict == Verdict.NOT_ALLOWED
+    # assembled in part order regardless of which finished first
+    assert [s.agent for s in res.run.steps] == ["router", "specialist:A", "specialist:A", "specialist:EV", "specialist:EV", "merger"]
+    assert list(res.agent_usage or {}) == ["router", "specialist:A", "specialist:EV", "merger"]
+    assert res.retrieved_ids == ["A 1.1.1", "EV 1.1.1"] and [e["agent"] for e in res.tool_log] == ["specialist:A", "specialist:EV"]
+    t = res.orchestration["timing"]  # type: ignore[index]
+    assert t["parallel"] and t["specialists_sum_s"] > 1.4 * t["specialists_wall_s"] and t["specialists_wall_s"] >= 0.3 - 0.05
+    assert all(v["wall_s"] > 0.25 for v in res.orchestration["specialists"].values())  # type: ignore[index]
+    # sequential mode gives the same answer and a wall time close to the sum
+    llm2 = ByAgentLLM({k: list(v) for k, v in {
+        "router": [("", [routing(["EV", "A"])])],
+        "specialist:A": [spec_get("A 1.1.1", "ga"), ("", [submit("allowed", ["A 1.1.1"], "sa")])],
+        "specialist:EV": [spec_get("EV 1.1.1", "ge"), ("", [submit("not_allowed", ["EV 1.1.1"], "se")])],
+        "merger": [("", [submit("not_allowed", ["EV 1.1.1"], "sm")])]}.items()}, delay=0.05)
+    seq = System(CFG, llm2, index).answer("Is it?", None)
+    assert not seq.orchestration["timing"]["parallel"]  # type: ignore[index]
+    assert seq.run.answer.verdict == res.run.answer.verdict and seq.retrieved_ids == res.retrieved_ids
+
+
+def test_overlap_between_specialists_retrieved_rules(index: RuleIndex) -> None:
+    script = [("", [routing(["A", "EV"])]),
+              spec_get("A 1.1.1", "g1"), ("", [submit("allowed", ["A 1.1.1"], "s1")]),                      # A saw: A 1.1.1
+              spec_get("A 1.1.1", "g2"), spec_get("EV 1.1.1", "g3"), ("", [submit("allowed", [], "s2")]),     # EV saw: A 1.1.1, EV 1.1.1
+              ("", [submit("allowed", [], "m")])]
+    # the second specialist needs two tool rounds; get_rule calls are separate turns in this script
+    res = go(index, script)[1]
+    ov = res.orchestration["overlap"]  # type: ignore[index]
+    assert ov["union"] == 2 and ov["shared_ids"] == ["A 1.1.1"]
+    assert ov["share"] == pytest.approx(0.5)  # 1 of the 2 retrieved rules was retrieved by both
+    assert ov["redundant_share"] == pytest.approx(1 / 3)  # 3 retrievals, 2 distinct
+    s = score_run(q(["A 1.1.1"]), res, repeat=1, wall_s=1, pricing=Pricing(), known_rule_ids=index.rule_set, static_recall={})
+    assert s.retrieval_overlap_share == pytest.approx(0.5) and s.redundant_retrieval_share == pytest.approx(1 / 3)
+    assert s.specialists_wall_s is not None and s.specialists_sum_s is not None and s.latency_s == 1
+    # a single specialist has no overlap to speak of: undefined, not 0
+    one = go(index, [("", [routing(["A"])]), spec_get("A 1.1.1", "g"), ("", [submit("allowed", ["A 1.1.1"], "s")]),
+                     ("", [submit("allowed", ["A 1.1.1"], "m")])])[1]
+    assert one.orchestration["overlap"]["share"] is None and one.orchestration["overlap"]["redundant_share"] is None  # type: ignore[index]
+    s1 = score_run(q(["A 1.1.1"]), one, repeat=1, wall_s=1, pricing=Pricing(), known_rule_ids=index.rule_set, static_recall={})
+    recs = [s.to_dict(), s1.to_dict()]
+    for d in recs:
+        d["tier"] = 2
+    m = metrics_for(recs)
+    assert m["retrieval_overlap_share"] == pytest.approx(0.5)  # only the multi-specialist question counts
+    assert m["redundant_retrieval_share"] == pytest.approx(1 / 3) and m["specialist_parallel_speedup"] is not None
+    table = render_table({"so": summarise(recs, True)})
+    assert "retrieval_overlap_share" in table and "specialists_wall_s" in table

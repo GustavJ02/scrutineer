@@ -78,7 +78,7 @@ class Score:
     llm_calls: int = 0
     tool_rounds: int = 0
     latency_s: float = 0.0
-    llm_latency_s: float = 0.0
+    llm_latency_s: float = 0.0  # summed over LLM calls; exceeds wall time when agents run concurrently
     cost_usd: float = 0.0
     models: list[str] = field(default_factory=list)
     # tokens per agent (agent | verifier | revision); they sum to input_tokens / output_tokens
@@ -115,6 +115,10 @@ class Score:
     routing_failed: bool | None = None
     routing_truncated: bool | None = None
     n_specialists_failed: int | None = None
+    retrieval_overlap_share: float | None = None  # share of retrieved rules that >1 specialist retrieved (>=2 specialists)
+    redundant_retrieval_share: float | None = None  # share of all rule retrievals that repeated another specialist's
+    specialists_wall_s: float | None = None  # wall-clock time of the specialist phase
+    specialists_sum_s: float | None = None  # sum of the specialists' own times (a sequential run's duration)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -143,6 +147,8 @@ def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
     s.parts_selected, s.n_parts = list(r["parts"]), len(r["parts"])
     s.routing_failed, s.routing_truncated = bool(r["routing_failed"]), bool(r["routing_truncated"])
     s.n_specialists_failed = len(o["specialists_failed"])
+    s.retrieval_overlap_share, s.redundant_retrieval_share = o["overlap"]["share"], o["overlap"]["redundant_share"]
+    s.specialists_wall_s, s.specialists_sum_s = o["timing"]["specialists_wall_s"], o["timing"]["specialists_sum_s"]
     gold_parts = {g.split(" ")[0] for g in q.gold_rule_ids}
     if gold_parts:
         hit = gold_parts & set(r["parts"])
