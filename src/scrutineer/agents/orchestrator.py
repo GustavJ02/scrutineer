@@ -26,11 +26,19 @@ from typing import Any
 
 from ..llm.base import Usage
 from ..retrieval.tools import RuleTools
-from .answer import Answer
+from .answer import (
+    SUBMIT_SPECIALIST_ANSWER,
+    Answer,
+    explain_specialist_problem,
+    parse_specialist_answer,
+    specialist_answer_from_text,
+)
 from .loop import ANSWER_CHANNEL, AgentRun, Channel, run_agent
 from .routing import PART_ORDER, SUBMIT_ROUTING, Routing, parse_routing, routing_from_text
 from .systems import RunResult, System, format_question
 
+SPECIALIST_CHANNEL = Channel(SUBMIT_SPECIALIST_ANSWER, parse_specialist_answer, specialist_answer_from_text,
+                             "Please submit your final answer now by calling submit_answer.", explain_specialist_problem)
 ROUTING_CHANNEL = Channel(SUBMIT_ROUTING, parse_routing, routing_from_text,
                           "Please submit your routing now by calling submit_routing.")
 
@@ -42,6 +50,10 @@ def build_merge_prompt(question: str, scenario: str | None, routing: dict[str, A
     for part, ans in reports.items():
         if ans is None:
             parts += [f"Specialist {part}: failed to produce an answer.", ""]
+            continue
+        if not ans.relevant_rules_found:
+            parts += [f"Specialist {part}: relevant_rules_found = false (this part has nothing to add; no verdict).",
+                      f"- note: {ans.answer}", ""]
             continue
         parts += [f"Specialist {part}:", f"- verdict: {ans.verdict.value}", f"- answer: {ans.answer}",
                   f"- short_answer: {ans.short_answer or '(empty)'}",
@@ -95,7 +107,7 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         t = time.perf_counter()
         tools = RuleTools(index, enabled, part=part)
         r = run_agent(llm, sys.specialist_prompt(part), format_question(question, scenario), tools, cfg.max_steps,
-                      agent=f"specialist:{part}")
+                      channel=SPECIALIST_CHANNEL, agent=f"specialist:{part}")
         return part, tools, r, time.perf_counter() - t
 
     t_phase = time.perf_counter()
@@ -113,6 +125,7 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         tool_log += [{**vars(e), "agent": f"specialist:{part}"} for e in tools.log]
         spec_info[part] = {"answer": dataclasses.asdict(r.answer) if r.answer else None, "stop": r.stop, "error": r.error,
                            "retrieved_ids": list(tools.seen), "step_limit_forced": r.step_limit_forced, "wall_s": elapsed,
+                           "invalid_submits": r.invalid_submits,
                            "tokens": {"input": r.usage.input_tokens, "output": r.usage.output_tokens}}
     counts = Counter(i for ids in seen_by.values() for i in ids)
     union, total_views = len(counts), sum(counts.values())
@@ -123,6 +136,9 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         overlap["redundant_share"] = 1 - union / total_views  # share of all rule retrievals that were repeats
     reports: dict[str, Answer | None] = {p: r.answer for p, r in spec_runs.items()}
     answered = [p for p, a in reports.items() if a is not None]
+    no_relevant = [p for p in answered if not reports[p].relevant_rules_found]  # type: ignore[union-attr]
+    for p in parts:
+        spec_info[p]["relevant_rules_found"] = None if reports[p] is None else reports[p].relevant_rules_found  # type: ignore[union-attr]
 
     # 3. merge ----------------------------------------------------------------------------------------
     merger_s = 0.0
@@ -135,7 +151,7 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         if errors and len(errors) == len(spec_runs):
             final.error, final.format_error, final.stop = errors[0], False, "error"
         merge_info["skipped"] = True
-    elif cfg.skip_merge_when_single and len(answered) == 1:
+    elif cfg.skip_merge_when_single and len(answered) == 1 and not no_relevant:  # a "found nothing" report has no verdict
         final = spec_runs[answered[0]]
         merge_info.update(skipped=True, passed_through=answered[0])
     else:
@@ -174,5 +190,6 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
               "specialists_sum_s": sum(v["wall_s"] for v in spec_info.values()), "merger_s": merger_s,
               "parallel": bool(cfg.parallel_specialists and len(parts) > 1)}
     orchestration = {"routing": routing_info, "specialists": spec_info, "merge": merge_info, "overlap": overlap,
-                     "timing": timing, "specialists_failed": [p for p in parts if p not in answered]}
+                     "timing": timing, "specialists_failed": [p for p in parts if p not in answered],
+                     "specialists_no_relevant": no_relevant}
     return RunResult(combined, retrieved, tool_log, True, None, usage, orchestration)
