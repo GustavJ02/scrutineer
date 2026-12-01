@@ -13,13 +13,16 @@ rules by id and paraphrase gold answers.
 | `question`, `scenario` | the question; optional scenario text shown to the model |
 | `gold_verdict` | `allowed` \| `not_allowed` \| `not_specified`; `null` for tier 1 |
 | `gold_answer` | tier 1: a short checkable value (e.g. `2.0 mm`); tiers 2-4: a one or two sentence paraphrase |
-| `gold_rule_ids` | leaf rule ids the answer rests on, e.g. `["T 11.8.3"]` |
+| `gold_rule_ids` | the rules needed to justify the verdict, e.g. `["T 11.8.3"]`; may be empty only for `not_specified` |
 | `rulebook_version` | `FS-2027-v1.1` |
 | `changed_direct` | derived: a gold rule itself is in the rulebook changelog |
 | `changed_via_ancestor` | derived: an ancestor section or chapter of a gold rule is in the changelog |
 | `source` | `claude_draft` or `author` |
 | `labels` | independent annotations `[{by, verdict}]` |
 | `status` | `draft` or `verified`. Only the human author sets `verified`. |
+
+The cross-field rules (tier 1 iff `gold_verdict` is null; `gold_rule_ids` empty only for `not_specified`) are
+enforced by the loader, not expressed in `schema.json`.
 
 `changed_direct` and `changed_via_ancestor` are filled by `python -m scrutineer.eval.benchmark --sync` from the
 changelog; do not edit them by hand. The memorization analysis uses `changed_direct`.
@@ -48,11 +51,14 @@ text"; the true competition answer may be in an excluded document, and models ca
    thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
 3. **`not_specified` is the judgement-heavy label.** Use it only when, after searching the whole PDF, no rule
    explicitly allows or forbids the thing asked and a definite answer would need an official interpretation, the FAQs
-   or the Event Handbook. A design that satisfies every rule that does apply is `allowed`. For a `not_specified`
-   question, the gold rules are the closest rules a careful reader would check and find silent (at least one is
-   required; recall is undefined for a question without gold rules and would be excluded from averages).
-4. **Gold rules** are leaf rule ids. List every rule a correct answer needs, and no others. Cite the specific rule,
-   not its section; a model citing the parent section one level up is accepted by the lenient metric only.
+   or the Event Handbook. A design that satisfies every rule that does apply is `allowed`.
+4. **Gold rules** (`gold_rule_ids`) are the leaf rules needed to justify the verdict: every rule a correct answer
+   needs, and no others. Cite the specific rule, not its section; a model citing the parent one level up is accepted
+   by the lenient metric only. At least one is required for `allowed`, `not_allowed` and tier-1 lookups. For
+   `not_specified`, list only rules a reader must check to conclude that the rules are silent (for example the
+   nearest rule that a reader would expect to cover it); if no particular rule needs checking, leave the list empty.
+   For a question with empty gold, recall and precision are undefined and excluded from averages; hallucinated-ID
+   and citation rates still count.
 5. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could
    not be derived from the extracted rulebook. The rules below contain a figure caption or refer to a figure;
    do not use them as the sole basis of a question.
