@@ -23,7 +23,7 @@ class SystemConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    type: str  # closed_book | single | single_verifier (orchestrator comes later)
+    type: str  # closed_book | single | single_verifier | single_orchestrator
     prompt: str  # file in agents/prompts/
     max_steps: int = 12
     tools: list[str] = []
@@ -32,14 +32,34 @@ class SystemConfig(BaseModel):
     verifier_max_steps: int = 8
     verifier_tools: list[str] = ["get_rule", "follow_refs"]  # never search_rules
     revision_max_steps: int = 8
-    max_pool_rules: int = 25  # cap on rule texts handed to the verifier up front
+    max_pool_rules: int = 25  # cap on rule texts handed to the verifier (or the merger) up front
+    # single_orchestrator only (``prompt`` is then the specialist prompt template)
+    orchestrator_prompt: str | None = None  # the router
+    merger_prompt: str | None = None
+    max_parts: int = 4  # a router choosing more is truncated (and flagged)
+    router_max_steps: int = 1
+    merger_max_steps: int = 1
+    skip_merge_when_single: bool = False  # with one specialist answer, use it as is (no merger call)
 
 
-def load_prompt(name: str) -> str:
+def load_prompt(name: str, extra: dict[str, str] | None = None) -> str:
+    """A prompt file with the shared verdict definitions (and any ``extra`` placeholders) filled in."""
     text = resources.files("scrutineer.agents.prompts").joinpath(name).read_text()
-    return text.replace("{{VERDICTS}}", prompt_block()).replace(
-        "{{NOT_SPECIFIED}}", DEFINITIONS[Verdict.NOT_SPECIFIED]
-    )
+    text = text.replace("{{VERDICTS}}", prompt_block()).replace("{{NOT_SPECIFIED}}", DEFINITIONS[Verdict.NOT_SPECIFIED])
+    for key, value in (extra or {}).items():
+        text = text.replace("{{" + key + "}}", value)
+    return text
+
+
+def parts_overview(index: RuleIndex) -> tuple[str, dict[str, str]]:
+    """The router's map of the rulebook (part titles and their chapters), read from the DB, and the part titles."""
+    titles = {r[0]: r[1] for r in index.q("SELECT id, title FROM nodes WHERE kind='part' ORDER BY ord")}
+    lines = []
+    for part in ("A", "T", "CV", "EV", "IN", "S", "D"):
+        chapters = "; ".join(f"{cid} {t}" for cid, t in index.q(
+            "SELECT id, title FROM nodes WHERE kind='chapter' AND part=? ORDER BY ord", (part,)))
+        lines.append(f"- {part}: {titles.get(part, '')}. Chapters: {chapters}")
+    return "\n".join(lines), titles
 
 
 def format_question(question: str, scenario: str | None) -> str:
@@ -53,7 +73,8 @@ class RunResult:
     tool_log: list[dict[str, Any]]
     has_retrieval: bool = False
     verification: dict[str, Any] | None = None  # single_verifier: decision, reason, initial answer, ...
-    agent_usage: dict[str, Usage] | None = None  # tokens per agent: agent | verifier | revision
+    agent_usage: dict[str, Usage] | None = None  # tokens per agent: agent | verifier | revision, or router | specialist:<P> | merger
+    orchestration: dict[str, Any] | None = None  # single_orchestrator: routing, specialist reports, merge info
 
 
 def usage_dict(u: Usage) -> dict[str, int]:
@@ -141,11 +162,35 @@ class System:
         if "search_rules" in cfg.verifier_tools:
             raise ValueError("the verifier must not have search_rules")
         self.debug_force_reject = debug_force_reject  # debugging aid for scripts/ask.py only, never set by configs
+        self.router_prompt: str | None = None
+        self.merger_prompt: str | None = None
+        self.part_titles: dict[str, str] = {}
+        if cfg.type == "single_orchestrator":
+            if not (cfg.orchestrator_prompt and cfg.merger_prompt):
+                raise ValueError("system 'single_orchestrator' needs orchestrator_prompt and merger_prompt")
+            if index is None:
+                raise ValueError("system 'single_orchestrator' needs a rule index")
+            overview, self.part_titles = parts_overview(index)
+            self.router_prompt = load_prompt(cfg.orchestrator_prompt, {"PARTS": overview, "MAX_PARTS": str(cfg.max_parts)})
+            self.merger_prompt = load_prompt(cfg.merger_prompt)
+
+    @property
+    def extra_prompts(self) -> dict[str, str]:
+        """Rendered prompts other than the main one (they go into the run's config hash)."""
+        return {k: v for k, v in (("verifier", self.verifier_prompt), ("router", self.router_prompt),
+                                  ("merger", self.merger_prompt)) if v}
+
+    def specialist_prompt(self, part: str) -> str:
+        return self.prompt.replace("{{PART}}", part).replace("{{PART_TITLE}}", self.part_titles.get(part, part))
 
     def answer(self, question: str, scenario: str | None) -> RunResult:
         if self.cfg.type == "closed_book":
             run = run_agent(self.llm, self.prompt, format_question(question, scenario), None, self.cfg.max_steps)
             return RunResult(run, [], [], False)
+        if self.cfg.type == "single_orchestrator":
+            from .orchestrator import run_orchestrator
+
+            return run_orchestrator(self, question, scenario)
         if self.cfg.type not in ("single", "single_verifier"):
             raise NotImplementedError(f"system type {self.cfg.type!r}")
         if self.index is None:

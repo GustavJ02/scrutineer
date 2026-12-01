@@ -1,0 +1,12 @@
+name: single_orchestrator
+type: single_orchestrator
+prompt: specialist.md            # specialist template, rendered per part ({{PART}}, {{PART_TITLE}})
+orchestrator_prompt: orchestrator.md   # the router: no tools
+merger_prompt: merger.md               # the merger: no tools
+max_steps: 12                    # per specialist
+tools: [search_rules, get_rule, follow_refs]   # search_rules is restricted to the specialist's part
+max_parts: 4
+router_max_steps: 1
+merger_max_steps: 1
+skip_merge_when_single: false    # always merge, even with one specialist
+max_pool_rules: 25
