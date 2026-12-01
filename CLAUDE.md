@@ -24,7 +24,8 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
 - Python >= 3.12, fully typed (mypy strict), `pyproject.toml`, minimal dependencies.
 - A run is fully described by one experiment config (`configs/experiments/*.yaml`) that references a model
   config and a system config. Adding a model or setup should only require a new config file.
-- Temperature 0 is the default in every model config. Anthropic's API rejects `temperature` on current models,
+- Temperature 0 is the default in every model config. Anthropic's API rejects `temperature` (verified 2026-12-01 on
+  claude-haiku-5-5 and claude-sonnet-5-5: 400 "Extra inputs are not permitted"),
   so the Anthropic adapter omits it unless `send_temperature: true` is set and logs `temperature_sent` per call;
   the OpenAI-compatible adapter sends it. Because Claude runs are therefore not deterministic, every setup is run
   3 times by default and results are reported as mean and spread.

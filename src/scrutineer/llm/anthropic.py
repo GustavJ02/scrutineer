@@ -91,7 +91,8 @@ class AnthropicLLM(LLM):
             params["output_config"] = {"effort": c.effort}
         temperature_sent = c.send_temperature and c.temperature is not None
         if temperature_sent:
-            params["temperature"] = c.temperature
+            # The current SDK has no `temperature` keyword; extra_body lets us probe the raw API behaviour.
+            params["extra_body"] = {"temperature": c.temperature}
         api_tools = to_api_tools(tools, c.strict_tools)
         if api_tools:
             params["tools"] = api_tools
