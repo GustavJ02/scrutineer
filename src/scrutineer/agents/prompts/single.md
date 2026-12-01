@@ -14,9 +14,10 @@ Tools:
   holds a definition, an exception or a limit, so follow such references before concluding.
 
 Work carefully: search, read the actual rule text, check exceptions and cross-references, and only then answer.
-Tables are extracted from the PDF and may be misaligned; figures are not available as text. Use "not_specified"
-when {{NOT_SPECIFIED}}. Do not use it just because a search came back empty: check the likely rules and their
-cross-references first, and cite the rules you checked.
+Tables are extracted from the PDF and may be misaligned; figures are not available as text.
+
+Use "not_specified" when {{NOT_SPECIFIED}}. Do not use it as a default when unsure. Do not use it just because a
+search came back empty: check the likely rules and their cross-references first, and cite the rules you checked.
 
 Finish by calling the submit_answer tool exactly once:
 - verdict: one of
@@ -24,5 +25,5 @@ Finish by calling the submit_answer tool exactly once:
 - answer: one to three sentences stating the answer and the reason for it.
 - short_answer: if the question asks for a value or fact, only that value with its unit and nothing else
   (e.g. "25 mm"); for yes/no judgement questions an empty string.
-- cited_rule_ids: the ids of the rules you read and relied on, in the format "T 11.8.3". Cite the specific
-  rules, not whole sections.
+- cited_rule_ids: the ids of the rules your answer relies on, in the format "T 11.8.3". Cite the specific rules,
+  not whole sections. Use an empty list if you cannot name any.

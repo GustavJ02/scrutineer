@@ -203,10 +203,31 @@ def test_metrics_with_empty_gold_are_undefined_but_citations_still_counted(index
     assert index.recall_at("anything", []) == {}
 
 
-def test_single_prompt_points_at_not_specified_with_shared_definition() -> None:
+def test_both_prompts_share_not_specified_guidance_and_differ_only_in_tool_lines() -> None:
     from scrutineer.agents.systems import load_prompt
     from scrutineer.verdicts import DEFINITIONS
 
-    text = load_prompt("single.md")
-    line = f'Use "not_specified"\nwhen {DEFINITIONS[Verdict.NOT_SPECIFIED]}.'
-    assert line in text and "{{" not in text
+    def paragraphs(name: str) -> list[str]:
+        return [" ".join(p.split()) for p in load_prompt(name).split("\n\n") if p.strip()]
+
+    cb, single = paragraphs("closed_book.md"), paragraphs("single.md")
+    shared = f'Use "not_specified" when {DEFINITIONS[Verdict.NOT_SPECIFIED]}. Do not use it as a default when unsure.'
+    assert all("{{" not in p for p in cb + single)
+
+    # not_specified guidance: the same shared sentences in both; only the search advice is single-only.
+    cb_ns = next(p for p in cb if p.startswith('Use "not_specified"'))
+    single_ns = next(p for p in single if p.startswith('Use "not_specified"'))
+    assert cb_ns == shared
+    assert single_ns == shared + (" Do not use it just because a search came back empty: check the likely rules and "
+                                  "their cross-references first, and cite the rules you checked.")
+
+    # Paragraphs present in only one prompt are exactly the access/tool paragraphs.
+    only_cb = [p for p in cb if p not in single]
+    only_single = [p for p in single if p not in cb]
+    assert [p.split()[0] for p in only_cb] == ["You", "Use"]  # intro (no rulebook access) + not_specified
+    assert any("no access to the rulebook" in p for p in only_cb)
+    assert [p.split()[0] for p in only_single] == ["You", "Tools:", "Work", "Use"]
+    assert any(p.startswith("Tools:") and "follow_refs" in p for p in only_single)
+    # Rule-id explanation (incl. the vehicle-class note) and the whole answer block are identical.
+    assert any("EV ONLY" in p for p in cb) and cb[1] == single[1]
+    assert cb[cb.index(cb_ns) + 1 :] == single[single.index(single_ns) + 1 :]  # the whole answer block
