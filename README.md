@@ -13,7 +13,7 @@ University) course project.
 | `single_verifier` | `single` plus a verifier that checks the answer and cited rules against rule text |
 | `orchestrator` | routes to specialist agents, one per rulebook part (T, EV, IN, ...) and combines answers |
 
-Status: phase 1 (rulebook index, `closed_book`, `single`, `single_verifier`, Anthropic, eval runner, 20 draft seed questions). The orchestrator and local models are not built yet.
+Status: phase 1 (rulebook index, `closed_book`, `single`, `single_verifier`, `single_orchestrator`, Anthropic, eval runner, 20 draft seed questions). Local models are not built yet.
 
 ## The rulebook is not included
 The rulebook text is copyrighted and is **never committed**. Download **FS_Rules_2027_v1.1.pdf** from the
@@ -41,10 +41,21 @@ python scripts/analyze.py runs/<run_id>
   dense embedding. Rule text shown to the model is never changed, queries are not rewritten, and the switch is
   `expand_abbreviations` in `configs/retrieval/default.yaml`. On the 20 seed questions this raised mean
   standalone recall@5/10/20 from 0.597/0.692/0.708 to 0.663/0.708/0.758 with no question getting worse.
-- **Garbled tables and formulas.** A few rules extract badly (wrapped table headers, stacked formulas, diagram labels).
-  `scripts/build_index.py` applies reviewed text overrides from `data/table_overrides.yaml` if it exists (only entries
-  with `reviewed: true`); the file holds rule text, so it is gitignored and local. Each override must only reformat,
-  and the build prints any alphanumeric content that differs. The file's hash is part of the index fingerprint.
+- **Garbled tables and formulas.** A few rules extract badly (wrapped table headers, stacked formulas, diagram
+  labels). `scripts/build_index.py` applies reviewed text overrides from `data/table_overrides.yaml` if it exists
+  (only entries with `reviewed: true`). The file holds rule text, so it is gitignored and local; the applied rule ids
+  and the file's hash are recorded in the index metadata and the retrieval fingerprint, so results are only
+  comparable between runs that used the same file. Overrides exist for these rules (see `data/` for the text):
+  - tables: D 7.6.6, EV 4.3.6, T 3.2.1, D 10.1.7;
+  - formulas: D 9.1.1, D 9.2.2, D 9.3.2, D 9.3.3, D 9.4.1, D 9.4.2, S 2.4.6;
+  - math italics folded to ASCII: A 1.2.8;
+  - diagram labels: CV 4.1.1, EV 6.1.1.
+
+  Only layout is changed: line breaks, pipe-table rows, one-line formulas, ASCII letters for math italics, and
+  the values and words are those of the PDF. The one exception is the two diagram rules (CV 4.1.1, EV 6.1.1), where
+  the flattened labels of a figure are replaced by a placeholder; those rules stay figure-dependent. The build
+  prints any alphanumeric content that differs between a rule and its override. `scripts/recall_check.py` compares
+  standalone retrieval recall before and after an index change.
 - **`single_verifier`.** The `single` agent answers; a verifier gets the question, the whole submitted answer and the
   text of the cited rules plus the rules they cross-reference, and has `get_rule` and `follow_refs` but not
   `search_rules`. It returns accept or reject with a reason (`submit_review`). On reject the original agent gets the
@@ -53,6 +64,15 @@ python scripts/analyze.py runs/<run_id>
   kept and scored too, so the table shows initial against final accuracy, the intervention rate and, over tiers 2-4,
   how many interventions fixed a wrong verdict and how many broke a correct one (`net_fixes_per_verified_t2_4`).
   Tokens are reported per agent (agent, verifier, revision) and sum to the total.
+- **`single_orchestrator`.** A router with no tools picks one or more rulebook parts (A, T, CV, EV, IN, S, D) with a
+  short reason, seeing a map of the parts and their chapters. One specialist per part runs the `single` loop, but its
+  `search_rules` only searches its part; `get_rule` and `follow_refs` cross parts. A merger with no tools gets the
+  question, the routing, each specialist's answer and the text of the rules they cited (not their traces) and submits
+  the final answer. A routing failure consults every part, a router choosing more than `max_parts` is truncated
+  (both flagged), and a merger failure fails the question. Logged per question: the routing, each specialist's
+  answer, retrieved rules and tokens, and the merge. Metrics: parts selected per question and routing recall (the
+  share of the gold rules' parts among those selected; undefined without gold rules). Routing recall is a
+  diagnostic: a specialist can still reach a missed part through cross-references.
 - **Answer channel.** Every setup ends with `submit_answer(verdict, answer, short_answer, cited_rule_ids)`;
   `short_answer` is the bare value with its unit for lookup questions and is what tier-1 exact match scores.
 - A run is fully described by one experiment config; full traces go to `runs/` (gitignored).

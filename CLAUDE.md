@@ -56,6 +56,9 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   gets exactly one revision that is never re-verified, and the first answer is always kept and scored next to the
   final one. `System(debug_force_reject=...)` exists only for `scripts/ask.py --force-reject`; never set it from
   configs or the runner.
+- `single_orchestrator`: the router and the merger have no retrieval tools; a specialist's `search_rules` is restricted
+  to its part while `get_rule`/`follow_refs` cross parts; the merger sees specialists' answers and cited rule text,
+  never traces. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
 - Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
   `reviewed: true` entries apply.
 

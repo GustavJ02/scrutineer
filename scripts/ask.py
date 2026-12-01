@@ -59,6 +59,17 @@ def main() -> None:
               f"\n  reason: {v['reason']}\n  initial answer: {v['initial_answer']}")
         for name, u in (result.agent_usage or {}).items():
             print(f"  tokens {name}: in={u.input_tokens} out={u.output_tokens}")
+    if result.orchestration:
+        o = result.orchestration
+        print(f"routing: parts={o['routing']['parts']} failed={o['routing']['routing_failed']} "
+              f"truncated={o['routing']['routing_truncated']}\n  reason: {o['routing']['reason']}")
+        for part, sp in o["specialists"].items():
+            a = sp["answer"]
+            print(f"  specialist {part}: stop={sp['stop']} verdict={a['verdict'] if a else None} "
+                  f"cited={a['cited_rule_ids'] if a else None} tokens in/out={sp['tokens']['input']}/{sp['tokens']['output']}")
+        print(f"  merge: {o['merge']}")
+        for name, u in (result.agent_usage or {}).items():
+            print(f"  tokens {name}: in={u.input_tokens} out={u.output_tokens}")
     print("params sent:", run.steps[0].params if run.steps else None)
 
 
