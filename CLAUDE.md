@@ -24,10 +24,24 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
 - Python >= 3.12, fully typed (mypy strict), `pyproject.toml`, minimal dependencies.
 - A run is fully described by one experiment config (`configs/experiments/*.yaml`) that references a model
   config and a system config. Adding a model or setup should only require a new config file.
-- Temperature 0 by default. Every run logs prompts, outputs, tool calls, token counts, latency and a hash of
-  the resolved config into `runs/<run_id>/`.
+- Temperature 0 is the default in every model config. Anthropic's API rejects `temperature` on current models,
+  so the Anthropic adapter omits it unless `send_temperature: true` is set and logs `temperature_sent` per call;
+  the OpenAI-compatible adapter sends it. Because Claude runs are therefore not deterministic, every setup is run
+  3 times by default and results are reported as mean and spread.
+- Every Claude config pins `effort: medium` (thinking cannot be disabled on these models). Thinking tokens are
+  billed and returned as output tokens, so `output_tokens` in traces, metrics and cost already include them.
+  Compute-matched variants (e.g. a single agent at `effort: high`) are new model configs or experiment
+  `overrides`, never code changes.
+- Every run logs prompts, outputs, tool calls, token counts, latency, `temperature_sent`, the answering model
+  and a hash of the resolved config (including prompt files, DB hash, embedding revision and git commit).
 - The same embedding model (`intfloat/e5-base-v2`, pinned revision, `query: ` / `passage: ` prefixes) and
   retrieval settings are used for every setup and model.
+- Answer format: every setup ends with a `submit_answer` tool call (JSON-in-text fallback). Format errors are
+  logged, never silently scored; verdict accuracy is reported with format errors counted as wrong, excluding them,
+  and the format-error rate alongside.
+- Benchmark `source` is `claude_draft` for questions Claude drafted and `author` for the human author's. Per-question
+  `changed_direct` / `changed_via_ancestor` are derived from the changelog by script; the memorization analysis
+  uses `changed_direct`.
 - Metrics: verdict accuracy, rule-ID precision/recall (strict and lenient; lenient accepts a parent exactly one
   level up), retrieval recall@k against `gold_rule_ids`, tier-1 normalized exact match, tokens, cost, latency.
 - Commits: Conventional Commits (`type(scope): description`), one logical unit per commit, imperative, subject
