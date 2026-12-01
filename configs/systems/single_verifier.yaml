@@ -1,0 +1,10 @@
+name: single_verifier
+type: single_verifier
+prompt: single.md              # the answering agent: identical to the `single` setup
+max_steps: 12
+tools: [search_rules, get_rule, follow_refs]
+verifier_prompt: verifier.md
+verifier_max_steps: 8
+verifier_tools: [get_rule, follow_refs]   # the verifier cannot search
+revision_max_steps: 8          # one revision after a reject; the revised answer is not re-verified
+max_pool_rules: 25

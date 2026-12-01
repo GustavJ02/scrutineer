@@ -13,9 +13,11 @@ class FakeLLM(LLM):
         self.script = list(script)
         self.seen_tools: list[list[str]] = []
         self.seen_messages: list[int] = []
+        self.calls: list[tuple[str, list[Message], list[str]]] = []  # (system, messages, tool names) per call
 
     def complete(self, system: str, messages: list[Message], tools: list[ToolSpec]) -> LLMResponse:
         self.seen_tools.append([t.name for t in tools])
+        self.calls.append((system, list(messages), [t.name for t in tools]))
         self.seen_messages.append(len(messages))
         text, calls = self.script.pop(0)
         return LLMResponse(text, calls, Usage(10, 5), "tool_use" if calls else "end_turn", "fake", 0.01)
@@ -23,3 +25,7 @@ class FakeLLM(LLM):
 
 def submit(verdict: str = "allowed", ids: list[str] | None = None, cid: str = "s") -> ToolCall:
     return ToolCall(cid, "submit_answer", {"verdict": verdict, "answer": "ok", "short_answer": "", "cited_rule_ids": ids or ["a1.1.1"]})
+
+
+def review(decision: str = "accept", reason: str = "ok", cid: str = "r") -> ToolCall:
+    return ToolCall(cid, "submit_review", {"decision": decision, "reason": reason})
