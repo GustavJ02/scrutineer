@@ -46,22 +46,26 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
 
 ## Scope
 The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
-are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "not decided by the PDF
-text"; the true competition answer may be in an excluded document, and models cannot see it.
+are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "no rule in the PDF governs the matter"; the true competition answer may be in an excluded
+document, and models cannot see it.
 
 ## Labelling guidelines
-1. **Verdicts.** `allowed`: the rules permit or the design complies. `not_allowed`: the rules forbid it or the
-   design violates a rule. `not_specified`: the rules text does not explicitly allow or forbid this; a definite
-   answer needs an official interpretation, the FAQs or the Event Handbook (A 3.1.3-3.1.4, A 3.6). The same
-   definition is given to the models in the prompts (`src/scrutineer/verdicts.py` is the single source). Do not use
-   `not_specified` as a hedge.
+1. **Verdicts** (the same definitions are given to the models; `src/scrutineer/verdicts.py` is the single source):
+   - `allowed`: the rules explicitly permit it, or every rule that governs it is satisfied.
+   - `not_allowed`: a rule forbids it, or a governing rule (or its intent, A 3.5.1) is violated.
+   - `not_specified`: no rule governs the matter; a definite answer needs an official interpretation, the FAQs or the
+     Event Handbook (A 3.1.3-3.1.4, A 3.6).
+   - `not_applicable` (tier 1, `gold_verdict` null): the question asks for a value or fact.
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
    Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch"). Models give a
    bare `short_answer`; exact match compares it with `gold_answer` after normalising units, spacing, decimals and
    thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
-3. **`not_specified` is the judgement-heavy label.** Use it only when, after searching the whole PDF, no rule
-   explicitly allows or forbids the thing asked and a definite answer would need an official interpretation, the FAQs
-   or the Event Handbook. A design that satisfies every rule that does apply is `allowed`.
+3. **`not_specified` is the judgement-heavy label.** First decide whether any rule governs the matter, after
+   searching the whole PDF. If one does, the verdict is `allowed` (all governing rules satisfied) or `not_allowed`
+   (one is violated, or its intent is). Use `not_specified` only when no rule governs the matter and a definite
+   answer would need an official interpretation, the FAQs or the Event Handbook. A design that meets every
+   requirement that applies to it is `allowed`, even if no sentence says "is allowed". Do not use `not_specified`
+   as a hedge.
 4. **Gold rules** (`gold_rule_ids`) are the leaf rules needed to justify the verdict: every rule a correct answer
    needs, and no others. Cite the specific rule, not its section; a model citing the parent one level up is accepted
    by the lenient metric only. At least one is required for `allowed`, `not_allowed` and tier-1 lookups. For

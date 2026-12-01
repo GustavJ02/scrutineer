@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..rulebook.ids import normalize_rule_id
+from ..verdicts import prompt_block
 from .benchmark import Label, Question, load_questions
 from .normalize import exact_match
 
@@ -60,8 +61,9 @@ three fields. The text is the draft gold rules, the rules they cross-reference{e
 rulebook order, so which rules the draft relied on is not shown. The draft may have missed relevant rules, so
 search the PDF too.
 
-- `verdict`: `allowed`, `not_allowed` or `not_specified` (leave empty for tier-1 lookups). See
-  `benchmark/README.md` for the definitions; the corpus is the rules PDF only.
+- `verdict`: `allowed`, `not_allowed` or `not_specified` (leave empty for tier-1 lookups), under the definitions
+  below (the same ones the models get; the corpus is the rules PDF only, see `benchmark/README.md`):
+{definitions}
 - `short_answer`: for tier-1 lookups, only the value with its unit (e.g. `25 mm`); otherwise optional.
 - `rule_ids`: comma-separated leaf rule ids that justify your verdict, e.g. `T 11.8.3, T 11.9.1`. Write `none` if
   no rule needs to be checked (only for `not_specified`). Empty means "not answered".
@@ -78,7 +80,7 @@ def render_blind_sheet(
     """``extra_hits(q)`` returns additional rule ids (e.g. top search hits) to mix into the shown rules. Without
     them, a gold rule that cites nothing makes the shown set equal to the draft gold set."""
     extra_text = ", and a few search hits for the question" if extra_hits else ""
-    out = [INSTRUCTIONS.format(extra=extra_text)]
+    out = [INSTRUCTIONS.format(extra=extra_text, definitions=prompt_block())]
     for q in questions:
         out += [f"## {q.id} · tier {q.tier}", "", f"**Question:** {q.question}", ""]
         if q.scenario:

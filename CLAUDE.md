@@ -63,9 +63,10 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   `reviewed: true` entries apply.
 
 ## Scope of the corpus
-The rules PDF only. FAQs, the Event Handbook and official announcements are excluded; `not_specified` means the
-rules text does not explicitly allow or forbid something and a definite answer needs one of them (A 3.1.3-3.1.4,
-A 3.6). The definition lives in `src/scrutineer/verdicts.py` and is shared by prompts, labels and scorer.
+The rules PDF only. FAQs, the Event Handbook and official announcements are excluded; `not_specified` means no rule
+governs the matter and a definite answer needs one of them (A 3.1.3-3.1.4, A 3.6); `allowed` means the rules
+explicitly permit it or every governing rule is satisfied; `not_allowed` means a rule or its intent (A 3.5.1) is
+violated. The definition lives in `src/scrutineer/verdicts.py` and is shared by prompts, labels and scorer.
 
 ## Layout
 ```

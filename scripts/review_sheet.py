@@ -15,12 +15,13 @@ from pathlib import Path
 
 from scrutineer.eval.benchmark import load_questions
 from scrutineer.eval.labels import render_blind_sheet
+from scrutineer.verdicts import prompt_block
 from scrutineer.rulebook.store import changed_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 
 # Part A sections/rules about how the rules themselves are interpreted and applied. They bear on what
-# `not_specified` should mean (e.g. whether a rulebook that is silent still lets officials rule on intent).
+# the verdicts mean (e.g. whether violating the intent of a rule counts as a violation: A 3.5.1).
 INTERPRETATION_SECTIONS = ["A 3.1", "A 3.5", "A 3.6"]
 INTERPRETATION_RULES = ["A 3.7.1"]  # protests may concern a rule interpretation
 INTERPRETATION_WORDS = ("interpret", "intent", "clarif", "ambigu", "spirit", "not covered", "rules question")
@@ -28,7 +29,7 @@ INTERPRETATION_WORDS = ("interpret", "intent", "clarif", "ambigu", "spirit", "no
 
 def interpretation_section(con: sqlite3.Connection) -> list[str]:
     out = ["# Part A: rules about interpreting the rules", "",
-           "Read these before deciding what `not_specified` means. Selected sections: "
+           "Read these when applying the verdict definitions (`not_allowed` includes a rule's intent, A 3.5.1; `not_specified` needs an official interpretation, A 3.1.3-3.1.4, A 3.6). Selected sections: "
            + ", ".join(f"{i} ({con.execute('SELECT title FROM nodes WHERE id=?', (i,)).fetchone()[0]})"
                        for i in INTERPRETATION_SECTIONS) + f"; plus {', '.join(INTERPRETATION_RULES)}.", ""]
     ids: list[str] = []
@@ -81,6 +82,7 @@ def main() -> None:
     out = [f"# Review sheet: {a.file.name}", "",
            "Check each gold verdict, answer and rule list against the PDF. Tick when verified; only you set "
            "`status: verified` in the JSONL.", ""]
+    out += ["## Verdict definitions (shared with the prompts)", "", prompt_block(), ""]
     out += interpretation_section(con)
     for q in load_questions([a.file]):
         out += [f"## {q.id} (tier {q.tier}, {q.source}, {q.status}) - [ ] verified", "",
