@@ -57,6 +57,7 @@ class AgentRun:
     llm_latency_s: float = 0.0
     models: list[str] = field(default_factory=list)
     step_limit_forced: bool = False  # the tool budget ran out and the final submit was forced
+    invalid_submits: int = 0  # submissions rejected as invalid (the model gets one chance to correct it)
     tool_rounds: int = 0
 
     @property
@@ -72,6 +73,7 @@ class Channel:
     parse: Callable[[dict[str, Any]], Any | None]
     from_text: Callable[[str], Any | None]
     nudge: str
+    explain: Callable[[dict[str, Any]], str] | None = None  # why a submission was invalid (told to the model)
 
 
 ANSWER_CHANNEL = Channel(SUBMIT_ANSWER, parse_answer, answer_from_text,
@@ -129,6 +131,15 @@ def run_agent(
             if parsed is not None:
                 run.answer, run.stop = parsed, "submitted"
                 return run
+            if run.invalid_submits == 0:  # tell the model what was wrong and let it submit once more
+                run.invalid_submits += 1
+                problem = channel.explain(submit.arguments) if channel.explain else "the arguments are not valid"
+                for c in resp.tool_calls:
+                    msg = (f"Invalid submission: {problem}. Call {channel.spec.name} again with a corrected submission."
+                           if c is submit else f"Not executed: {channel.spec.name} was called in the same turn.")
+                    run.messages.append(ToolResult(c.id, c.name, msg, True))
+                    step.tool_results.append({"id": c.id, "name": c.name, "is_error": True, "content": msg})
+                continue
             run.format_error, run.stop = True, "format_error"
             return run
 
