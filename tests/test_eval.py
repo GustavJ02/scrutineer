@@ -181,3 +181,32 @@ def test_not_specified_definition_shared_by_prompt() -> None:
     assert "explicitly allow or forbid" in text and "A 3.1.3-3.1.4" in text
     for name in ("closed_book.md", "single.md"):
         assert text in load_prompt(name)
+
+
+def test_empty_gold_rule_ids_only_for_not_specified() -> None:
+    assert q(gold_verdict="not_specified", gold_rule_ids=[]).gold_rule_ids == []
+    for verdict in ("allowed", "not_allowed"):
+        with pytest.raises(ValueError, match="not_specified"):
+            q(gold_verdict=verdict, gold_rule_ids=[])
+    with pytest.raises(ValueError):
+        q(tier=1, gold_verdict=None, gold_rule_ids=[])  # lookups always need a rule
+
+
+def test_metrics_with_empty_gold_are_undefined_but_citations_still_counted(index: RuleIndex) -> None:
+    m = id_match(["A 1.1.1"], [])
+    assert all(v is None for v in m.values())
+    ns = q(gold_verdict="not_specified", gold_rule_ids=[])
+    res = make_result([submit("not_specified", ["A 1.1.1", "Z 9.9.9"])], retrieval=True)
+    s = score_run(ns, res, repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids={"A 1.1.1"}, static_recall={})
+    assert s.verdict_correct and s.has_citation and s.n_hallucinated_ids == 1
+    assert s.strict_precision is None and s.strict_recall is None and s.trajectory_recall is None
+    assert index.recall_at("anything", []) == {}
+
+
+def test_single_prompt_points_at_not_specified_with_shared_definition() -> None:
+    from scrutineer.agents.systems import load_prompt
+    from scrutineer.verdicts import DEFINITIONS
+
+    text = load_prompt("single.md")
+    line = f'Use "not_specified"\nwhen {DEFINITIONS[Verdict.NOT_SPECIFIED]}.'
+    assert line in text and "{{" not in text

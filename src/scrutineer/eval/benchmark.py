@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from ..rulebook.ids import normalize_rule_id
 from ..rulebook.store import changed_versions
@@ -35,7 +35,7 @@ class Question(BaseModel):
     scenario: str | None = None
     gold_verdict: Literal["allowed", "not_allowed", "not_specified"] | None  # null for tier 1
     gold_answer: str
-    gold_rule_ids: list[str] = Field(min_length=1)
+    gold_rule_ids: list[str] = []  # empty only when gold_verdict is not_specified (see validator)
     rulebook_version: str = RULEBOOK_VERSION
     changed_direct: bool = False  # derived: a gold rule itself appears in the changelog
     changed_via_ancestor: bool = False  # derived: an ancestor section/chapter of a gold rule does
@@ -49,9 +49,11 @@ class Question(BaseModel):
         return [normalize_rule_id(i) for i in v]
 
     @model_validator(mode="after")
-    def _tier1_has_no_verdict(self) -> Question:
+    def _check_consistency(self) -> Question:
         if (self.tier == 1) != (self.gold_verdict is None):
             raise ValueError("gold_verdict must be null exactly for tier 1")
+        if not self.gold_rule_ids and self.gold_verdict != "not_specified":
+            raise ValueError("gold_rule_ids may be empty only when gold_verdict is not_specified")
         return self
 
 

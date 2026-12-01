@@ -60,7 +60,7 @@ def main() -> None:
         if q.scenario:
             out += [f"**Scenario:** {q.scenario}", ""]
         out += [f"**Gold verdict:** `{q.gold_verdict}`  ", f"**Gold answer:** {q.gold_answer}  ",
-                f"**Gold rules:** {', '.join(q.gold_rule_ids)}  ",
+                f"**Gold rules:** {', '.join(q.gold_rule_ids) or '(none: the rules are silent and no rule must be checked)'}  ",
                 f"**Changelog:** changed_direct={q.changed_direct}, changed_via_ancestor={q.changed_via_ancestor}", ""]
         for rid in q.gold_rule_ids:
             page, text = con.execute("SELECT page, text FROM nodes WHERE id=?", (rid,)).fetchone()

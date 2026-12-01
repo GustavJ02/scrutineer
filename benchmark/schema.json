@@ -85,10 +85,10 @@
       "type": "string"
     },
     "gold_rule_ids": {
+      "default": [],
       "items": {
         "type": "string"
       },
-      "minItems": 1,
       "title": "Gold Rule Ids",
       "type": "array"
     },
@@ -139,7 +139,6 @@
     "question",
     "gold_verdict",
     "gold_answer",
-    "gold_rule_ids",
     "source"
   ],
   "title": "Question",

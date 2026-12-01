@@ -4,8 +4,8 @@ Verdict: every predicted verdict (all four values) is compared with ``expected_v
 API error counts as wrong. Rule ids: strict = exact match; lenient also accepts a cited id exactly one level
 above a gold id (citing ``T 11.8`` for gold ``T 11.8.3`` is ok, ``T 11`` is not). Retrieval is scored twice:
 standalone retriever recall@k on the raw question (same for every setup) and trajectory recall (gold ids whose
-text the agent actually saw). Every recall is undefined (None / absent) for a question without gold rule ids and
-is then excluded from averages rather than scored 0.
+text the agent actually saw). Every recall and precision is undefined (None / absent) for a question without gold rule ids
+(allowed only for not_specified) and is then excluded from averages rather than scored 0.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ def score_verdict(pred: Verdict | None, gold: str | None, *, failed: bool = Fals
 
 def id_match(cited: list[str], gold: list[str]) -> dict[str, float | None]:
     c, g = set(cited), set(gold)
+    if not g:  # no reference rules (not_specified with empty gold): nothing to match against, all undefined
+        return {"strict_precision": None, "strict_recall": None, "lenient_precision": None, "lenient_recall": None}
     gold_parents = {parent_id(x) for x in g}
     strict_hit_c = c & g
     len_hit_c = {x for x in c if x in g or x in gold_parents}
