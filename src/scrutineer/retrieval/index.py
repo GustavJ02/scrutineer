@@ -84,7 +84,8 @@ class RuleIndex:
 
     def fingerprint(self) -> str:
         """Hash of everything that determines retrieval results (goes into the run's config hash)."""
-        keys = ("pdf_sha256", "rulebook_version", "embeddings_sha256", "embedding_settings", "embedding_versions")
+        keys = ("pdf_sha256", "rulebook_version", "embeddings_sha256", "embedding_settings", "embedding_versions",
+                "table_overrides_sha256")
         return hashlib.sha256(json.dumps({k: self.meta.get(k) for k in keys}, sort_keys=True).encode()).hexdigest()
 
     def search(self, query: str, k: int | None = None) -> list[Hit]:

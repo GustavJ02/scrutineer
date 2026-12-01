@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from scrutineer.retrieval.settings import RetrievalSettings
+from scrutineer.rulebook.overrides import apply_overrides, load_overrides
 from scrutineer.rulebook.parser import parse_pdf
 from scrutineer.rulebook.report import analyse, render_markdown, summary
 from scrutineer.rulebook.store import sha256_file, write_db
@@ -26,6 +27,8 @@ def main() -> None:
     ap.add_argument("--pdf", type=Path, default=ROOT / "data" / "FS_Rules_2027_v1.1.pdf")
     ap.add_argument("--db", type=Path, default=ROOT / "data" / "rulebook.db")
     ap.add_argument("--retrieval", type=Path, default=ROOT / "configs" / "retrieval" / "default.yaml")
+    ap.add_argument("--overrides", type=Path, default=ROOT / "data" / "table_overrides.yaml",
+                    help="reviewed text overrides for garbled tables/formulas (optional; only reviewed: true entries apply)")
     ap.add_argument("--no-embed", action="store_true", help="extraction only (no torch needed)")
     ap.add_argument("--report", type=Path, default=ROOT / "data" / "extraction_report.md")
     args = ap.parse_args()
@@ -40,6 +43,13 @@ def main() -> None:
         "pdf_pages": str(rb.total_pages),
         "extractor": ver,
     }
+    if args.overrides.exists():
+        report = apply_overrides(rb, load_overrides(args.overrides))
+        meta["table_overrides_sha256"] = sha256_file(args.overrides)
+        meta["table_overrides_applied"] = ",".join(report.applied)
+        print(f"overrides: {len(report.applied)} applied, {len(report.skipped_unreviewed)} unreviewed skipped")
+        for w in report.warnings:
+            print(f"  WARNING {w}")
     settings = RetrievalSettings(**yaml.safe_load(args.retrieval.read_text()))
     write_db(rb, args.db, meta, settings.expand_abbreviations)
     embedder = None
