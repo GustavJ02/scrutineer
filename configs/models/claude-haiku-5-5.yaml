@@ -1,0 +1,9 @@
+name: claude-haiku-5-5
+provider: anthropic
+model_id: claude-haiku-5-5
+temperature: 0.0
+send_temperature: false
+effort: medium
+max_tokens: 16000
+# Prices apply to prompts up to 100K tokens (5x beyond); our prompts stay far below that.
+pricing: {input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125}

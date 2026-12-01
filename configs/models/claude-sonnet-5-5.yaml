@@ -1,0 +1,9 @@
+name: claude-sonnet-5-5
+provider: anthropic
+model_id: claude-sonnet-5-5
+temperature: 0.0        # kept for documentation; the Anthropic API rejects it, see send_temperature
+send_temperature: false
+effort: medium
+max_tokens: 16000
+# USD per million tokens (Anthropic price table, cached 2026-11-03; verify before publishing numbers).
+pricing: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
