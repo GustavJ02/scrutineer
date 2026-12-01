@@ -65,7 +65,8 @@ def main() -> None:
               f"truncated={o['routing']['routing_truncated']}\n  reason: {o['routing']['reason']}")
         for part, sp in o["specialists"].items():
             a = sp["answer"]
-            print(f"  specialist {part}: stop={sp['stop']} verdict={a['verdict'] if a else None} "
+            print(f"  specialist {part}: stop={sp['stop']} relevant={sp.get('relevant_rules_found')} "
+                  f"verdict={a['verdict'] if a else None} "
                   f"cited={a['cited_rule_ids'] if a else None} tokens in/out={sp['tokens']['input']}/{sp['tokens']['output']}")
         t, ov = o["timing"], o["overlap"]
         print(f"  timing (wall s): router {t['router_s']:.1f}, specialists {t['specialists_wall_s']:.1f} "

@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import pytest
-from fakes import FakeLLM, routing, submit
+from fakes import FakeLLM, found_nothing, routing, submit
 
 from scrutineer.agents.routing import PART_ORDER, parse_routing, routing_from_text
 from scrutineer.agents.systems import System, SystemConfig, load_prompt
 from scrutineer.eval.aggregate import metrics_for, render_table, summarise
 from scrutineer.eval.benchmark import Question
 from scrutineer.eval.metrics import score_run
-from scrutineer.llm.base import Pricing, ToolCall
+from scrutineer.llm.base import Pricing, ToolCall, ToolResult
 from scrutineer.retrieval.index import RuleIndex
 from scrutineer.retrieval.tools import RuleTools
 from scrutineer.verdicts import DEFINITIONS, Verdict
@@ -164,10 +164,18 @@ def test_all_prompts_share_the_verdict_definitions(index: RuleIndex) -> None:
         for v in Verdict:
             assert f'"{v.value}": {DEFINITIONS[v]}' in flat, (name, v)
         assert DEFINITIONS[Verdict.NOT_SPECIFIED] in flat
-    # specialist and merger end with exactly the same answer block as single
+    # the merger ends with exactly the answer block of single; the specialist's adds the relevant_rules_found signal
     finish = lambda t: t[t.index("Finish by calling the submit_answer tool"):]  # noqa: E731
-    assert finish(prompts["specialist"]) == finish(prompts["single"]) == finish(prompts["merger"])  # type: ignore[arg-type]
+    assert finish(prompts["merger"]) == finish(prompts["single"])  # type: ignore[arg-type]
+    spec_finish, single_finish = finish(prompts["specialist"]), finish(prompts["single"])  # type: ignore[arg-type]
+    assert "- relevant_rules_found:" in spec_finish and "Omit it only when relevant_rules_found is false" in spec_finish and "Required whenever relevant_rules_found is true" in spec_finish
+    for bullet in ("- short_answer:", "- cited_rule_ids:"):
+        assert single_finish[single_finish.index(bullet):] == spec_finish[spec_finish.index(bullet):]
     assert "part EV (" in prompts["specialist"] and "Chapters:" in (prompts["router"] or "") and "at most 2" in (prompts["router"] or "")
+    # the old "submit not_specified saying 'No relevant rules in part X'" convention is gone
+    assert "No relevant rules in part" not in prompts["specialist"] and "No relevant rules" not in (prompts["merger"] or "")
+    assert "relevant_rules_found" in prompts["specialist"] and "relevant_rules_found: false" in (prompts["merger"] or "")
+    assert "nothing to add" in (prompts["merger"] or "")
 
 
 def test_orchestrator_config_validation(index: RuleIndex) -> None:
@@ -265,3 +273,104 @@ def test_overlap_between_specialists_retrieved_rules(index: RuleIndex) -> None:
     assert m["redundant_retrieval_share"] == pytest.approx(1 / 3) and m["specialist_parallel_speedup"] is not None
     table = render_table({"so": summarise(recs, True)})
     assert "retrieval_overlap_share" in table and "specialists_wall_s" in table
+
+
+# ------------------------------------------------------------------------------- relevant_rules_found (specialists)
+from scrutineer.agents.answer import (  # noqa: E402
+    SUBMIT_ANSWER,
+    SUBMIT_SPECIALIST_ANSWER,
+    parse_specialist_answer,
+    specialist_answer_from_text,
+)
+
+
+def test_specialist_answer_parsing() -> None:
+    ok = parse_specialist_answer({"relevant_rules_found": True, "verdict": "allowed", "answer": "a",
+                                  "short_answer": "", "cited_rule_ids": ["a 1.1.1"]})
+    assert ok is not None and ok.verdict == Verdict.ALLOWED and ok.relevant_rules_found and ok.cited_rule_ids == ["A 1.1.1"]
+    none = parse_specialist_answer({"relevant_rules_found": False, "answer": " nothing here ", "short_answer": "",
+                                    "cited_rule_ids": []})
+    assert none is not None and none.verdict is None and not none.relevant_rules_found and none.answer == "nothing here"
+    given = parse_specialist_answer({"relevant_rules_found": False, "verdict": "allowed", "answer": "x",
+                                     "short_answer": "", "cited_rule_ids": []})
+    assert given is not None and given.verdict is None  # a verdict given alongside "found nothing" is dropped
+    assert parse_specialist_answer({"relevant_rules_found": True, "answer": "a", "short_answer": "", "cited_rule_ids": []}) is None
+    assert parse_specialist_answer({"relevant_rules_found": "no", "verdict": "allowed", "answer": "a"}) is None
+    legacy = parse_specialist_answer({"verdict": "allowed", "answer": "a", "short_answer": "", "cited_rule_ids": []})
+    assert legacy is not None and legacy.relevant_rules_found  # absent means found (text fallback without the flag)
+    fb = specialist_answer_from_text('done {"relevant_rules_found": false, "answer": "n/a", "cited_rule_ids": []}')
+    assert fb is not None and not fb.relevant_rules_found and fb.verdict is None
+
+
+def test_specialist_tool_spec_keeps_the_verdict_optional_but_the_signal_required() -> None:
+    sp = SUBMIT_SPECIALIST_ANSWER.parameters
+    assert SUBMIT_SPECIALIST_ANSWER.name == "submit_answer" and SUBMIT_SPECIALIST_ANSWER.strict
+    assert sp["properties"]["relevant_rules_found"]["type"] == "boolean"
+    assert "relevant_rules_found" in sp["required"] and "verdict" not in sp["required"] and not sp["additionalProperties"]
+    assert "relevant_rules_found" not in SUBMIT_ANSWER.parameters["properties"]  # single / merger are unchanged
+    assert "verdict" in SUBMIT_ANSWER.parameters["required"]
+
+
+def test_found_nothing_is_a_signal_not_a_verdict_and_is_logged(index: RuleIndex) -> None:
+    script = [("", [routing(["A", "EV"])]),
+              spec_get("A 1.1.1", "g1"), ("", [submit("allowed", ["A 1.1.1"], "sa")]),   # specialist A found rules
+              ("", [found_nothing("se", "Part EV has nothing relevant.")]),                # specialist EV did not
+              ("", [submit("allowed", ["A 1.1.1"], "sm")])]
+    llm, res = go(index, script)
+    o = res.orchestration
+    assert o is not None and o["specialists_no_relevant"] == ["EV"] and o["specialists_failed"] == []
+    assert o["specialists"]["EV"]["relevant_rules_found"] is False and o["specialists"]["A"]["relevant_rules_found"] is True
+    assert o["specialists"]["EV"]["answer"]["verdict"] is None  # logged as no verdict
+    spec_spec = next(s for s in llm.specs[1] if s.name == "submit_answer")  # the specialists get the new variant
+    assert "relevant_rules_found" in spec_spec.parameters["properties"]
+    assert "relevant_rules_found" not in next(s for s in llm.specs[-1] if s.name == "submit_answer").parameters["properties"]
+    merge = llm.calls[-1][1][0].content
+    assert "Specialist EV: relevant_rules_found = false" in merge and "nothing to add" in merge
+    assert "Specialist EV:\n- verdict" not in merge and "Part EV has nothing relevant." in merge
+    assert "Specialist A:\n- verdict: allowed" in merge
+    s = score_run(q(["A 1.1.1"]), res, repeat=1, wall_s=1, pricing=Pricing(), known_rule_ids=index.rule_set, static_recall={})
+    assert s.n_specialists_no_relevant == 1 and s.n_parts == 2 and s.n_specialists_failed == 0 and s.verdict_correct
+
+
+def test_no_relevant_rate_is_a_routing_precision_signal(index: RuleIndex) -> None:
+    def rec(script: list) -> dict:  # type: ignore[type-arg]
+        res = go(index, script)[1]
+        d = score_run(q(["A 1.1.1"]), res, repeat=1, wall_s=1, pricing=Pricing(), known_rule_ids=index.rule_set, static_recall={}).to_dict()
+        d["tier"] = 2
+        return d
+
+    one_of_two = rec([("", [routing(["A", "EV"])]), ("", [submit("allowed", ["A 1.1.1"], "s1")]), ("", [found_nothing()]),
+                      ("", [submit("allowed", ["A 1.1.1"], "m")])])
+    all_nothing = rec([("", [routing(["A", "EV"])]), ("", [found_nothing("a")]), ("", [found_nothing("b")]),
+                       ("", [submit("allowed", [], "m")])])
+    failed = rec([("", [routing(["A"])]), ("junk", []), ("junk", [])])  # the only specialist failed: not counted at all
+    assert failed["n_specialists_failed"] == 1 and failed["n_specialists_no_relevant"] == 0
+    m = metrics_for([one_of_two, all_nothing, failed])
+    assert m["specialist_no_relevant_rate"] == pytest.approx(3 / 4)  # 3 of the 4 specialists that answered (the failed one is not counted)
+    assert m["no_relevant_for_all_rate"] == pytest.approx(1 / 2)  # one of the two questions with answered specialists
+    assert "specialist_no_relevant_rate" in render_table({"so": summarise([one_of_two, all_nothing], True)})
+    assert all_nothing["verdict_correct"] is True  # the merger still produced the verdict
+
+
+def test_merger_still_runs_when_the_only_specialist_found_nothing_even_with_skip_merge(index: RuleIndex) -> None:
+    cfg = CFG.model_copy(update={"skip_merge_when_single": True})
+    llm, res = go(index, [("", [routing(["A"])]), ("", [found_nothing()]), ("", [submit("not_specified", [], "m")])], cfg)
+    assert len(llm.calls) == 3 and not res.orchestration["merge"]["skipped"]  # type: ignore[index]
+    assert res.run.answer is not None and res.run.answer.verdict == Verdict.NOT_SPECIFIED  # the final answer has a verdict
+
+
+def test_found_rules_without_a_verdict_gets_one_chance_to_correct(index: RuleIndex) -> None:
+    bad = lambda cid: ToolCall(cid, "submit_answer", {"relevant_rules_found": True, "answer": "x", "short_answer": "",  # noqa: E731
+                                                     "cited_rule_ids": []})
+    llm, res = go(index, [("", [routing(["A"])]), ("", [bad("sb")]), ("", [submit("not_applicable", ["A 1.1.1"], "sg")]),
+                          ("", [submit("not_applicable", ["A 1.1.1"], "m")])])
+    assert res.orchestration["specialists_failed"] == []  # type: ignore[index]
+    assert res.orchestration["specialists"]["A"]["invalid_submits"] == 1  # type: ignore[index]
+    assert res.orchestration["specialists"]["A"]["relevant_rules_found"] is True  # type: ignore[index]
+    feedback = next(m for m in llm.calls[2][1] if isinstance(m, ToolResult) and m.tool_call_id == "sb")
+    assert feedback.is_error and "verdict is required" in feedback.content and "not_applicable" in feedback.content
+    # still invalid on the second try: the specialist fails (no endless retries)
+    _, res = go(index, [("", [routing(["A"])]), ("", [bad("s1")]), ("", [bad("s2")])])
+    assert res.orchestration["specialists_failed"] == ["A"] and res.run.answer is None  # type: ignore[index]
+    assert res.orchestration["specialists"]["A"]["invalid_submits"] == 1  # type: ignore[index]
+    assert res.orchestration["specialists"]["A"]["relevant_rules_found"] is None  # type: ignore[index]

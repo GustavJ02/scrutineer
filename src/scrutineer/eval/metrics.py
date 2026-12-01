@@ -115,6 +115,7 @@ class Score:
     routing_failed: bool | None = None
     routing_truncated: bool | None = None
     n_specialists_failed: int | None = None
+    n_specialists_no_relevant: int | None = None  # answered with relevant_rules_found = false (routing precision)
     retrieval_overlap_share: float | None = None  # share of retrieved rules that >1 specialist retrieved (>=2 specialists)
     redundant_retrieval_share: float | None = None  # share of all rule retrievals that repeated another specialist's
     specialists_wall_s: float | None = None  # wall-clock time of the specialist phase
@@ -147,6 +148,7 @@ def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
     s.parts_selected, s.n_parts = list(r["parts"]), len(r["parts"])
     s.routing_failed, s.routing_truncated = bool(r["routing_failed"]), bool(r["routing_truncated"])
     s.n_specialists_failed = len(o["specialists_failed"])
+    s.n_specialists_no_relevant = len(o.get("specialists_no_relevant", []))
     s.retrieval_overlap_share, s.redundant_retrieval_share = o["overlap"]["share"], o["overlap"]["redundant_share"]
     s.specialists_wall_s, s.specialists_sum_s = o["timing"]["specialists_wall_s"], o["timing"]["specialists_sum_s"]
     gold_parts = {g.split(" ")[0] for g in q.gold_rule_ids}
@@ -174,7 +176,7 @@ def score_run(
     s = Score(
         id=q.id, tier=q.tier, repeat=repeat, failed=failed, format_error=run.format_error and not api_error,
         api_error=api_error, stop=run.stop, step_limit_forced=run.step_limit_forced,
-        verdict_pred=ans.verdict.value if ans else None,
+        verdict_pred=ans.verdict.value if ans and ans.verdict else None,
         verdict_gold=expected_verdict(q.gold_verdict).value,
         verdict_correct=score_verdict(ans.verdict if ans else None, q.gold_verdict, failed=failed),
         cited=cited, has_citation=bool(cited), n_hallucinated_ids=sum(1 for c in cited if c not in known_rule_ids),

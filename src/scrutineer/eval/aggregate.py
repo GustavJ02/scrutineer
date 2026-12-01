@@ -77,6 +77,11 @@ def _orchestrator_metrics(recs: list[Record]) -> dict[str, float | None]:
         "routing_failed_rate": _rate(got, lambda r: bool(r["routing_failed"])),
         "routing_truncated_rate": _rate(got, lambda r: bool(r["routing_truncated"])),
         "specialist_failure_rate": (sum(r["n_specialists_failed"] for r in got) / n_spec) if n_spec else None,
+        # Routing precision: of the specialists that answered, the share that found no relevant rules in their part.
+        "specialist_no_relevant_rate": (sum(r["n_specialists_no_relevant"] or 0 for r in got) / n_answered)
+        if (n_answered := sum(r["n_parts"] - r["n_specialists_failed"] for r in got)) else None,
+        "no_relevant_for_all_rate": _rate([r for r in got if r["n_parts"] - r["n_specialists_failed"] > 0],
+                                          lambda r: (r["n_specialists_no_relevant"] or 0) == r["n_parts"] - r["n_specialists_failed"]),
         # overlap and speed-up are defined for questions with two or more specialists
         "retrieval_overlap_share": _mean(_vals(got, "retrieval_overlap_share")),
         "redundant_retrieval_share": _mean(_vals(got, "redundant_retrieval_share")),
@@ -191,7 +196,8 @@ VERIFIER_ROWS = [
 
 ORCHESTRATOR_ROWS = [
     "parts_selected_per_q", "multi_part_rate", "routing_recall", "routing_all_gold_parts_rate", "routing_failed_rate",
-    "routing_truncated_rate", "specialist_failure_rate", "retrieval_overlap_share", "redundant_retrieval_share",
+    "routing_truncated_rate", "specialist_failure_rate", "specialist_no_relevant_rate", "no_relevant_for_all_rate",
+    "retrieval_overlap_share", "redundant_retrieval_share",
     "specialists_wall_s", "specialists_sum_s", "specialist_parallel_speedup", "router_input_tokens_per_q", "router_output_tokens_per_q",
     "specialist_input_tokens_per_q", "specialist_output_tokens_per_q", "merger_input_tokens_per_q",
     "merger_output_tokens_per_q",
