@@ -19,7 +19,7 @@ rules by id and paraphrase gold answers.
 | `changed_direct` | derived: a gold rule itself is in the rulebook changelog |
 | `changed_via_ancestor` | derived: an ancestor section or chapter of a gold rule is in the changelog |
 | `source` | `claude_draft` or `author` |
-| `labels` | independent annotations `[{by, verdict, short_answer, rule_ids}]`; `verdict` is null for tier 1, the other two are null when not given, and an empty `rule_ids` means no rule needs checking |
+| `labels` | independent annotations `[{by, verdict, short_answer, rule_ids, missing_fact}]`; `verdict` is null for tier 1, the others are null when not given, an empty `rule_ids` means no rule needs checking, and `missing_fact` is `"none"` or the fact the scenario lacks |
 | `status` | `draft` or `verified`. Only the human author sets `verified`. |
 
 The cross-field rules (tier 1 iff `gold_verdict` is null; `gold_rule_ids` empty only for `not_specified`) are
@@ -46,48 +46,54 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
 
 ## Scope
 The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
-are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "no rule in the PDF governs the matter"; the true competition answer may be in an excluded
-document, and models cannot see it.
+are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "the rules text of the PDF does not settle it"; the true competition answer may be in an
+excluded document, and models cannot see it.
 
 ## Labelling guidelines
 1. **Verdicts** (the same definitions are given to the models; `src/scrutineer/verdicts.py` is the single source):
-   - `allowed`: the rules explicitly permit it, or every rule that governs it is satisfied.
-   - `not_allowed`: a rule forbids it, or a governing rule (or its intent, A 3.5.1) is violated.
-   - `not_specified`: no rule governs the matter; a definite answer needs an official interpretation, the FAQs or the
-     Event Handbook (A 3.1.3-3.1.4, A 3.6).
+   - `allowed`: the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied.
+   - `not_allowed`: a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated.
+   - `not_specified`: the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a
+     rule's intent or an official interpretation (A 3.1.3-3.1.4, A 3.6).
    - `not_applicable` (tier 1, `gold_verdict` null): the question asks for a value or fact.
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
    Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch"). Models give a
    bare `short_answer`; exact match compares it with `gold_answer` after normalising units, spacing, decimals and
    thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
-3. **`not_specified` is the judgement-heavy label.** First decide whether any rule governs the matter, after
-   searching the whole PDF. If one does, the verdict is `allowed` (all governing rules satisfied) or `not_allowed`
-   (one is violated, or its intent is). Use `not_specified` only when no rule governs the matter and a definite
-   answer would need an official interpretation, the FAQs or the Event Handbook. A design that meets every
-   requirement that applies to it is `allowed`, even if no sentence says "is allowed". Do not use `not_specified`
-   as a hedge.
+3. **`not_specified` is the judgement-heavy label.** Read every applicable rule first, searching the whole PDF. If
+   they settle the question, the verdict is `allowed` (no rule forbids it and every applicable rule is satisfied, even
+   if no sentence says "is allowed" and even if no rule mentions the thing at all) or `not_allowed` (an applicable rule
+   or its intent is violated). Use `not_specified` only when the rules do not settle it: ambiguous wording, conflicting
+   rules, or an answer that depends on a rule's intent or an official interpretation. Do not use it as a hedge, and not
+   for a scenario that merely lacks a fact (fix the scenario, see below).
 4. **Gold rules** (`gold_rule_ids`) are the leaf rules needed to justify the verdict: every rule a correct answer
    needs, and no others. Cite the specific rule, not its section; a model citing the parent one level up is accepted
    by the lenient metric only. At least one is required for `allowed`, `not_allowed` and tier-1 lookups. For
-   `not_specified`, list only rules a reader must check to conclude that the rules are silent (for example the
-   nearest rule that a reader would expect to cover it); if no particular rule needs checking, leave the list empty.
+   `not_specified`, list the rules whose wording is ambiguous or that conflict, or the rule whose intent is in
+   question; if no particular rule is involved, leave the list empty.
    For a question with empty gold, recall and precision are undefined and excluded from averages; hallucinated-ID
    and citation rates still count.
-5. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could
+5. **Complete scenarios.** A tier-4 scenario must state every fact that the applicable rules depend on (dimensions,
+   materials, fluids, vehicle class, ...). Check each question against the rules it falls under: if the verdict would
+   change with a fact the scenario does not give, fix the scenario or drop the question; a missing fact is not a reason
+   for `not_specified`. The review sheets ask, for every question of tiers 2-4: "Is any fact needed for the verdict
+   missing from the scenario?" (the importer stores the answer as `missing_fact` and the agreement report lists every
+   question flagged).
+6. **Avoid questions whose answer depends on a figure.** Figures are not available as text, so the answer could
    not be derived from the extracted rulebook. The rules below contain a figure caption or refer to a figure;
    do not use them as the sole basis of a question.
    - Caption inside the rule: T 1.1.11, T 1.1.18, T 2.1.3, T 2.1.4, T 3.10.6, T 3.12.6, T 3.15.5, T 3.16.4,
      T 4.2.3, T 4.3.1, T 4.3.4, T 5.5.5, T 8.2.4, T 14.8.3, CV 1.7.4, CV 2.6.1, CV 4.1.1, EV 6.1.1, D 4.1.6
    - Refers to a figure: T 1.1.16, T 3.12.2, T 3.15.1, T 3.15.4, T 4.1.1, T 4.2.1, T 5.4.6, T 14.1.2, CV 1.7.1,
      CV 1.8.2, EV 6.1.2
-6. **Be careful with table rules.** Table text is extracted from the PDF layout and may be misaligned. Check the
+7. **Be careful with table rules.** Table text is extracted from the PDF layout and may be misaligned. Check the
    gold answer against the PDF itself, and prefer a table rule only when you have verified the cell you rely on.
    - Numbered table captions: A 1.2.8, T 3.2.1, EV 4.3.6, S 2.4.1, S 4.5.3, D 1.3.1, D 7.6.6, D 9.1.1
    - Table-like layout without a caption: T 2.1.4, T 4.3.4, T 4.6.2, T 11.9.2, CV 4.1.1, EV 6.1.1, IN 4.1.1,
      S 3.7.2, D 3.2.1, D 10.1.7
-7. **Applicability.** Rules in `[EV ONLY]`, `[CV ONLY]` or `[DC ONLY]` chapters apply only to those vehicle
+8. **Applicability.** Rules in `[EV ONLY]`, `[CV ONLY]` or `[DC ONLY]` chapters apply only to those vehicle
    classes; state the class in the question or scenario when it matters.
-8. **No leakage.** Do not copy rule wording into the question; paraphrase so retrieval has to work.
-9. **Provenance.** Questions drafted by Claude carry `source: "claude_draft"` and stay `draft` until the author
+9. **No leakage.** Do not copy rule wording into the question; paraphrase so retrieval has to work.
+10. **Provenance.** Questions drafted by Claude carry `source: "claude_draft"` and stay `draft` until the author
    has checked every label against the PDF. Evaluating Claude on questions Claude drafted is circular; the
    author's own questions (`source: "author"`) and independent `labels` are what break that circle.
