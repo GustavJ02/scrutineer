@@ -65,6 +65,25 @@ def _verifier_metrics(recs: list[Record]) -> dict[str, float | None]:
     return out
 
 
+def _orchestrator_metrics(recs: list[Record]) -> dict[str, float | None]:
+    got = [r for r in recs if r.get("n_parts") is not None]
+    n_spec = sum(r["n_parts"] for r in got)
+    out: dict[str, float | None] = {
+        "parts_selected_per_q": _mean(_vals(got, "n_parts")),
+        "multi_part_rate": _rate(got, lambda r: r["n_parts"] >= 2),
+        "routing_recall": _mean(_vals(got, "routing_recall")),  # questions with gold rules only
+        "routing_all_gold_parts_rate": _rate([r for r in got if r.get("routing_all_gold_parts") is not None],
+                                             lambda r: bool(r["routing_all_gold_parts"])),
+        "routing_failed_rate": _rate(got, lambda r: bool(r["routing_failed"])),
+        "routing_truncated_rate": _rate(got, lambda r: bool(r["routing_truncated"])),
+        "specialist_failure_rate": (sum(r["n_specialists_failed"] for r in got) / n_spec) if n_spec else None,
+    }
+    for name in ("router", "specialist", "merger"):
+        out[f"{name}_input_tokens_per_q"] = _mean(_vals(got, f"{name}_input_tokens"))
+        out[f"{name}_output_tokens_per_q"] = _mean(_vals(got, f"{name}_output_tokens"))
+    return out
+
+
 def metrics_for(recs: list[Record]) -> dict[str, float | None]:
     judged = [r for r in recs if r["tier"] >= 2]
     tier1 = [r for r in recs if r["tier"] == 1]
@@ -98,6 +117,7 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "cost_usd_per_q": _mean(_vals(recs, "cost_usd")),
     }
     m.update(_verifier_metrics(recs))
+    m.update(_orchestrator_metrics(recs))
     for k in ("5", "10", "20"):
         m[f"static_recall@{k}"] = _mean([r["static_recall"][k] for r in recs if k in r["static_recall"]])
     return m
@@ -162,11 +182,20 @@ VERIFIER_ROWS = [
 ]
 
 
+ORCHESTRATOR_ROWS = [
+    "parts_selected_per_q", "multi_part_rate", "routing_recall", "routing_all_gold_parts_rate", "routing_failed_rate",
+    "routing_truncated_rate", "specialist_failure_rate", "router_input_tokens_per_q", "router_output_tokens_per_q",
+    "specialist_input_tokens_per_q", "specialist_output_tokens_per_q", "merger_input_tokens_per_q",
+    "merger_output_tokens_per_q",
+]
+
+
 def _fmt(cell: dict[str, Any] | None, key: str) -> str:
     if not cell or cell.get("mean") is None:
         return "n/a"
     mean, std = cell["mean"], cell["std"]
-    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q", "interventions_t2_4"}:
+    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q", "interventions_t2_4",
+                                                                  "parts_selected_per_q"}:
         base = f"{mean:,.1f}" if mean < 100 else f"{mean:,.0f}"
         return base + (f" ± {std:.1f}" if std is not None else "")
     if key == "cost_usd_per_q":
@@ -181,7 +210,11 @@ def render_table(summaries: dict[str, dict[str, Any]], group: str = "overall") -
         is not None or (s["overall"].get("verifier_error_rate") or {}).get("mean") is not None
         for s in summaries.values()
     )
-    rows = PRIMARY_ROWS + (VERIFIER_ROWS if has_verifier else [])
+    has_orchestrator = any(
+        (s["overall"] if group == "overall" else s["by_tier"].get(group, {})).get("parts_selected_per_q", {}).get("mean")
+        is not None for s in summaries.values()
+    )
+    rows = PRIMARY_ROWS + (VERIFIER_ROWS if has_verifier else []) + (ORCHESTRATOR_ROWS if has_orchestrator else [])
 
     def cell(name: str, key: str) -> str:
         s = summaries[name]

@@ -88,6 +88,12 @@ class Score:
     verifier_output_tokens: int = 0
     revision_input_tokens: int = 0
     revision_output_tokens: int = 0
+    router_input_tokens: int = 0
+    router_output_tokens: int = 0
+    specialist_input_tokens: int = 0  # summed over the specialists
+    specialist_output_tokens: int = 0
+    merger_input_tokens: int = 0
+    merger_output_tokens: int = 0
     # single_verifier only (None for other setups): what the verifier decided and how the answer moved
     verifier_decision: str | None = None  # accept | reject | error | skipped
     verifier_reason: str | None = None
@@ -101,6 +107,14 @@ class Score:
     initial_strict_recall: float | None = None
     initial_lenient_precision: float | None = None
     initial_lenient_recall: float | None = None
+    # single_orchestrator only (None for other setups)
+    parts_selected: list[str] | None = None
+    n_parts: int | None = None
+    routing_recall: float | None = None  # share of the gold rules' parts that were routed to; None without gold
+    routing_all_gold_parts: bool | None = None
+    routing_failed: bool | None = None
+    routing_truncated: bool | None = None
+    n_specialists_failed: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -119,6 +133,21 @@ def _score_verification(s: Score, q: Question, v: dict[str, Any]) -> None:
         setattr(s, f"initial_{k}", val)
     if q.tier == 1:
         s.initial_em = bool(init) and exact_match(init.short_answer, q.gold_answer, q.accepted_answers)
+
+
+def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
+    """Routing metrics. The gold parts are the parts of the gold rule ids; routing recall is undefined (None) for a
+    question without gold rules. Cross-references mean a missed part can still be reached by a specialist's
+    get_rule/follow_refs, so routing recall is a diagnostic, not a hard ceiling."""
+    r = o["routing"]
+    s.parts_selected, s.n_parts = list(r["parts"]), len(r["parts"])
+    s.routing_failed, s.routing_truncated = bool(r["routing_failed"]), bool(r["routing_truncated"])
+    s.n_specialists_failed = len(o["specialists_failed"])
+    gold_parts = {g.split(" ")[0] for g in q.gold_rule_ids}
+    if gold_parts:
+        hit = gold_parts & set(r["parts"])
+        s.routing_recall = len(hit) / len(gold_parts)
+        s.routing_all_gold_parts = hit == gold_parts
 
 
 def score_run(
@@ -152,13 +181,14 @@ def score_run(
     )
     for k, v in id_match(cited, q.gold_rule_ids).items():
         setattr(s, k, v)
-    per_agent = result.agent_usage or {"agent": run.usage}
-    for name in ("agent", "verifier", "revision"):
-        u = per_agent.get(name)
-        setattr(s, f"{name}_input_tokens", u.input_tokens if u else 0)
-        setattr(s, f"{name}_output_tokens", u.output_tokens if u else 0)
+    for name, u in (result.agent_usage or {"agent": run.usage}).items():
+        group = "specialist" if name.startswith("specialist") else name  # specialist:T, specialist:EV, ...
+        setattr(s, f"{group}_input_tokens", getattr(s, f"{group}_input_tokens") + u.input_tokens)
+        setattr(s, f"{group}_output_tokens", getattr(s, f"{group}_output_tokens") + u.output_tokens)
     if result.verification is not None:
         _score_verification(s, q, result.verification)
+    if result.orchestration is not None:
+        _score_orchestration(s, q, result.orchestration)
     if result.has_retrieval and q.gold_rule_ids:  # undefined without gold rules
         s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
     if q.tier == 1:

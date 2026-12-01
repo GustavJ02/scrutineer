@@ -1,0 +1,10 @@
+name: seed_single_orchestrator_haiku
+model: claude-haiku-5-5
+system: single_orchestrator
+retrieval: default
+benchmark: [benchmark/questions/seed.jsonl]
+statuses: null          # seed questions are drafts; use [verified] for the real study
+repeats: 3
+concurrency: 4
+budget_usd: 5.0
+overrides: {}
