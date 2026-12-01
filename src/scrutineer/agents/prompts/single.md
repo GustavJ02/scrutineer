@@ -14,8 +14,9 @@ Tools:
   holds a definition, an exception or a limit, so follow such references before concluding.
 
 Work carefully: search, read the actual rule text, check exceptions and cross-references, and only then answer.
-Tables are extracted from the PDF and may be misaligned; figures are not available as text. If the retrieved
-rules do not decide the question, say so.
+Tables are extracted from the PDF and may be misaligned; figures are not available as text. Use "not_specified"
+when {{NOT_SPECIFIED}}. Do not use it just because a search came back empty: check the likely rules and their
+cross-references first, and cite the rules you checked.
 
 Finish by calling the submit_answer tool exactly once:
 - verdict: one of

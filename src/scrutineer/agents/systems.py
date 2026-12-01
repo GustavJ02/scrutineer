@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from ..llm.base import LLM
 from ..retrieval.index import RuleIndex
 from ..retrieval.tools import RuleTools
-from ..verdicts import prompt_block
+from ..verdicts import DEFINITIONS, Verdict, prompt_block
 from .loop import AgentRun, run_agent
 
 
@@ -28,7 +28,9 @@ class SystemConfig(BaseModel):
 
 def load_prompt(name: str) -> str:
     text = resources.files("scrutineer.agents.prompts").joinpath(name).read_text()
-    return text.replace("{{VERDICTS}}", prompt_block())
+    return text.replace("{{VERDICTS}}", prompt_block()).replace(
+        "{{NOT_SPECIFIED}}", DEFINITIONS[Verdict.NOT_SPECIFIED]
+    )
 
 
 def format_question(question: str, scenario: str | None) -> str:
