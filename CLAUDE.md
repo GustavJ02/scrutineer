@@ -1,0 +1,57 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## What this is
+`scrutineer` is a public research repo for a TDDE13 (Multi-Agent Systems, LiU) course report that may become a
+workshop paper. It compares single-agent and multi-agent LLM setups on questions about the Formula Student
+rulebook (FS Rules 2027 v1.1, `rulebook_version = "FS-2027-v1.1"`), using retrieval over the rulebook.
+
+Setups: `closed_book` (no retrieval), `single` (one agent with retrieval tools), `single_verifier` (single +
+verifier), `orchestrator` (router + one specialist per rulebook part). Each runs with Claude (Anthropic API)
+and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Phase 1 covers only
+`closed_book` and `single` with Anthropic.
+
+## Hard rules (this repo is public)
+- **Never commit rulebook text or the PDF.** `data/` and `runs/` are gitignored; so are `*.pdf` and `.env`.
+  Benchmark gold answers are paraphrases or short values, not copied rule text.
+- **No Apex/LiUFS material**: no wiki content, internal URLs, hostnames, credentials, user data or Google Drive
+  code. Code adapted from the Apex assistant is copied in, never imported or linked.
+- **Secrets only from environment variables** (`.env.example` documents them; `.env` is gitignored).
+- **Never mark a benchmark question `status: verified`.** Only the human author verifies gold labels.
+
+## Conventions
+- Python >= 3.12, fully typed (mypy strict), `pyproject.toml`, minimal dependencies.
+- A run is fully described by one experiment config (`configs/experiments/*.yaml`) that references a model
+  config and a system config. Adding a model or setup should only require a new config file.
+- Temperature 0 by default. Every run logs prompts, outputs, tool calls, token counts, latency and a hash of
+  the resolved config into `runs/<run_id>/`.
+- The same embedding model (`intfloat/e5-base-v2`, pinned revision, `query: ` / `passage: ` prefixes) and
+  retrieval settings are used for every setup and model.
+- Metrics: verdict accuracy, rule-ID precision/recall (strict and lenient; lenient accepts a parent exactly one
+  level up), retrieval recall@k against `gold_rule_ids`, tier-1 normalized exact match, tokens, cost, latency.
+- Commits: Conventional Commits (`type(scope): description`), one logical unit per commit, imperative, subject
+  under 72 chars. **No `Co-Authored-By` or other AI attribution lines.** Do not push.
+
+## Layout
+```
+configs/{models,systems,experiments}/   YAML
+src/scrutineer/rulebook/    PDF -> rules (id, parent, text, refs) in SQLite
+src/scrutineer/retrieval/   embeddings, hybrid search, agent tools (search_rules, get_rule, follow_refs)
+src/scrutineer/llm/         one interface; anthropic.py (openai_compat.py in phase 2)
+src/scrutineer/agents/      single, verifier, orchestrator, specialists, prompts/
+src/scrutineer/eval/        runner, metrics, cost tracking
+benchmark/                  schema.json, questions/*.jsonl, README (labelling guidelines)
+scripts/                    build_index, run_experiment, analyze
+tests/
+```
+
+## Commands
+```bash
+uv venv && source .venv/bin/activate
+uv pip install -e ".[embed,dev]"
+python scripts/build_index.py            # data/FS_Rules_2027_v1.1.pdf -> data/rulebook.db + quality report
+python scripts/run_experiment.py configs/experiments/<name>.yaml
+python scripts/analyze.py runs/<run_id>
+pytest && mypy src
+```
