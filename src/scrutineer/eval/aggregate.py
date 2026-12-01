@@ -39,9 +39,11 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "step_limit_forced_rate": _rate(recs, lambda r: r["step_limit_forced"]),
         "citation_rate": _rate(recs, lambda r: r["has_citation"]),
         "strict_precision": _mean(_vals(recs, "strict_precision")),  # over answers that cite something
-        "strict_recall": _mean([r["strict_recall"] or 0.0 for r in recs]),
+        # Recall is undefined (None) for a question without gold rules: excluded, not scored 0. A question that
+        # has gold rules but cites nothing has recall 0.0 and is included.
+        "strict_recall": _mean(_vals(recs, "strict_recall")),
         "lenient_precision": _mean(_vals(recs, "lenient_precision")),
-        "lenient_recall": _mean([r["lenient_recall"] or 0.0 for r in recs]),
+        "lenient_recall": _mean(_vals(recs, "lenient_recall")),
         "hallucinated_id_rate": (sum(r["n_hallucinated_ids"] for r in recs) / cited_total) if cited_total else None,
         "trajectory_recall": _mean(_vals(recs, "trajectory_recall")),  # retrieval setups only
         "input_tokens_per_q": _mean(_vals(recs, "input_tokens")),

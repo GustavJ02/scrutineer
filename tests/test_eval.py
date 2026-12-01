@@ -145,3 +145,39 @@ def test_run_experiment_end_to_end(tmp_path: Path, index: RuleIndex) -> None:
     summary = json.loads((out / "summary.json").read_text())
     assert summary["n_repeats"] == 2 and summary["totals"]["output_tokens"] == 4 * 5
     assert all(r["step_limit_forced"] is False and "static_recall" in r for r in results)
+
+
+def test_recall_undefined_without_gold_rules_is_excluded_not_zero() -> None:
+    """A question with no gold rule ids has undefined recall; averages must skip it (the schema forbids empty
+    gold, so build the question without validation)."""
+    no_gold = Question.model_construct(id="n", tier=2, question="?", scenario=None, gold_verdict="allowed",
+                                       gold_answer="x", gold_rule_ids=[], rulebook_version="v", changed_direct=False,
+                                       changed_via_ancestor=False, source="claude_draft", labels=[], status="draft")
+    res = make_result([submit("allowed", ["A 1.1.1"])], retrieval=True)
+    s_none = score_run(no_gold, res, repeat=1, wall_s=0.1, pricing=Pricing(), known_rule_ids={"A 1.1.1"},
+                       static_recall=index_recall_for([]))
+    assert s_none.strict_recall is None and s_none.lenient_recall is None and s_none.trajectory_recall is None
+    s_zero = score_run(q(gold_rule_ids=["A 1.1.2"]), res, repeat=1, wall_s=0.1, pricing=Pricing(),
+                       known_rule_ids={"A 1.1.1"}, static_recall={5: 0.0, 10: 0.0, 20: 0.0})
+    assert s_zero.strict_recall == 0.0  # gold exists, nothing matched: a real zero
+    summary = summarise([s_none.to_dict(), s_zero.to_dict()], pricing_verified=True)
+    o = summary["overall"]
+    assert o["strict_recall"]["mean"] == 0.0 and o["lenient_recall"]["mean"] == 0.0
+    assert o["static_recall@5"]["mean"] == 0.0 and o["static_recall@5"]["n_repeats"] == 1
+    only_none = summarise([s_none.to_dict()], pricing_verified=True)["overall"]
+    assert only_none["strict_recall"]["mean"] is None and only_none["static_recall@5"]["mean"] is None
+
+
+def index_recall_for(gold: list[str]) -> dict[int, float]:
+    """What RuleIndex.recall_at returns for empty gold: nothing (undefined)."""
+    return {k: len(set() & set(gold)) / len(gold) for k in (5, 10, 20)} if gold else {}
+
+
+def test_not_specified_definition_shared_by_prompt() -> None:
+    from scrutineer.agents.systems import load_prompt
+    from scrutineer.verdicts import DEFINITIONS
+
+    text = DEFINITIONS[Verdict.NOT_SPECIFIED]
+    assert "explicitly allow or forbid" in text and "A 3.1.3-3.1.4" in text
+    for name in ("closed_book.md", "single.md"):
+        assert text in load_prompt(name)
