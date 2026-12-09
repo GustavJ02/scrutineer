@@ -80,6 +80,7 @@ class RunResult:
     agent_usage: dict[str, Usage] | None = None  # tokens per agent: agent | verifier | revision, or router | specialist:<P> | merger
     orchestration: dict[str, Any] | None = None  # single_orchestrator: routing, specialist reports, merge info
     consistency: dict[str, Any] | None = None  # single_self_consistency: all samples, the vote, ties, agreement
+    agent_runs: dict[str, AgentRun] | None = None  # every agent's own run (conversation included), for the run directory
 
 
 def usage_dict(u: Usage) -> dict[str, int]:
@@ -193,7 +194,7 @@ class System:
     def answer(self, question: str, scenario: str | None) -> RunResult:
         if self.cfg.type == "closed_book":
             run = run_agent(self.llm, self.prompt, format_question(question, scenario), None, self.cfg.max_steps)
-            return RunResult(run, [], [], False)
+            return RunResult(run, [], [], False, agent_runs={"agent": run})
         if self.cfg.type == "single_orchestrator":
             from .orchestrator import run_orchestrator
 
@@ -211,7 +212,7 @@ class System:
         tools = RuleTools(self.index, tuple(self.cfg.tools or ("search_rules", "get_rule", "follow_refs")))
         run = run_agent(self.llm, self.prompt, format_question(question, scenario), tools, self.cfg.max_steps)
         if self.cfg.type == "single":
-            return RunResult(run, list(tools.seen), [vars(e) for e in tools.log], True)
+            return RunResult(run, list(tools.seen), [vars(e) for e in tools.log], True, agent_runs={"agent": run})
         return self._verify(question, scenario, run, tools)
 
     # -- single_verifier ---------------------------------------------------------------------------
@@ -281,4 +282,6 @@ class System:
             total.add(u)
         combined.usage = total
         log = [vars(e) for e in tools.log]
-        return RunResult(combined, list(tools.seen), log, True, v, usage)
+        every = {"agent": first, "verifier": verifier_run, "revision": revision_run}
+        return RunResult(combined, list(tools.seen), log, True, v, usage,
+                         agent_runs={k: r for k, r in every.items() if r is not None})

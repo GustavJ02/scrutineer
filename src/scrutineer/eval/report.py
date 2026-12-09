@@ -36,6 +36,7 @@ class RunData:
     model: str
     setup: str
     summary: dict[str, Any] = field(default_factory=dict)
+    tag: str | None = None  # a rescored version of the run (results.<tag>.jsonl), or None for the original results
 
     @property
     def run_id(self) -> str:
@@ -52,10 +53,12 @@ def infer_setup(cfg: dict[str, Any]) -> str:
     return str(system)
 
 
-def load_run(path: Path) -> RunData:
+def load_run(path: Path, tag: str | None = None) -> RunData:
+    """``tag`` selects the results rescored with ``scripts/rescore.py`` (their questions are the rescored benchmark)."""
     cfg = json.loads((path / "config.resolved.json").read_text())
-    records = [json.loads(line) for line in (path / "results.jsonl").read_text().splitlines() if line.strip()]
-    run = RunData(path, cfg, records, str(cfg["model"]["name"]), infer_setup(cfg))
+    name = f"results.{tag}.jsonl" if tag else "results.jsonl"
+    records = [json.loads(line) for line in (path / name).read_text().splitlines() if line.strip()]
+    run = RunData(path, cfg, records, str(cfg["model"]["name"]), infer_setup(cfg), tag=tag)
     if any(r.get("split") is None for r in records):
         splits = {qid: q.effective_split for qid, q in _questions(run).items()}
         for r in records:
@@ -70,7 +73,8 @@ def restrict(run: RunData, split: str) -> RunData | None:
     recs = [r for r in run.records if r.get("split") == split]
     if not recs:
         return None
-    return RunData(run.path, run.config, recs, run.model, run.setup, summarise(recs, bool(run.config["model"].get("pricing_verified"))))
+    return RunData(run.path, run.config, recs, run.model, run.setup, summarise(recs, bool(run.config["model"].get("pricing_verified"))),
+                   run.tag)
 
 
 def only_split(runs: list[RunData], split: str) -> list[RunData]:
@@ -81,11 +85,11 @@ def unsplit_count(runs: list[RunData]) -> int:
     return sum(1 for r in runs for rec in r.records if rec.get("split") is None)
 
 
-def pick_runs(paths: list[Path], latest: bool = False) -> list[RunData]:
+def pick_runs(paths: list[Path], latest: bool = False, tag: str | None = None) -> list[RunData]:
     """Load the runs and order them model-major, setups in grid order. One run per (model, setup)."""
     cells: dict[tuple[str, str], list[RunData]] = defaultdict(list)
     for p in paths:
-        r = load_run(p)
+        r = load_run(p, tag)
         if r.records:
             cells[(r.model, r.setup)].append(r)
     out: list[RunData] = []
@@ -242,6 +246,8 @@ def _questions(run: RunData) -> dict[str, Any]:
     from .benchmark import load_questions
 
     try:
+        if run.tag:  # rescored: the benchmark the new results were scored against
+            return {q.id: q for q in load_questions([run.path / f"questions.{run.tag}.jsonl"])}
         return {q.id: q for q in load_questions([ROOT / p for p in run.config.get("benchmark", {})])}
     except (OSError, ValueError):  # the benchmark is not on this machine: the gold columns stay empty
         return {}

@@ -64,6 +64,11 @@ def _fts_query(query: str) -> str | None:
     return " OR ".join(f'"{t}"' for t in dict.fromkeys(toks)) or None
 
 
+def recall_from_ranking(top: list[str], gold: list[str], ks: tuple[int, ...] = (5, 10, 20)) -> dict[int, float]:
+    """Recall@k of a stored ranking against gold ids. Stored rankings let a run be rescored when the gold changes."""
+    return {k: len(set(top[:k]) & set(gold)) / len(gold) for k in ks} if gold else {}
+
+
 class RuleIndex:
     def __init__(self, db: Path, embedder: Embedder, settings: RetrievalSettings) -> None:
         self.con = sqlite3.connect(db, check_same_thread=False)
@@ -123,7 +128,10 @@ class RuleIndex:
             Hit(i, fused.get(i, 0.0), dense_rank.get(i), bm25_rank.get(i), i in exact) for i in ordered[:k]
         ]
 
+    def ranking(self, query: str, depth: int = 20) -> list[str]:
+        """The ids of the standalone top-``depth`` for the raw question (identical for every setup, independent of any gold)."""
+        return [h.id for h in self.search(query, depth)]
+
     def recall_at(self, query: str, gold: list[str], ks: tuple[int, ...] = (5, 10, 20)) -> dict[int, float]:
         """Standalone retriever recall@k on the raw question (identical for every setup)."""
-        top = [h.id for h in self.search(query, max(ks))]
-        return {k: len(set(top[:k]) & set(gold)) / len(gold) for k in ks} if gold else {}
+        return recall_from_ranking(self.ranking(query, max(ks)), gold, ks)

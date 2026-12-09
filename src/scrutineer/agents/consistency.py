@@ -130,4 +130,5 @@ def run_self_consistency(sys: System, question: str, scenario: str | None) -> Ru
     chosen_tools = done[v.chosen][1] if v.chosen is not None else None
     tool_log = [{**vars(e), "agent": f"sample:{i + 1}"} for i, (_, tools, _) in enumerate(done) for e in tools.log]
     return RunResult(combined, list(chosen_tools.seen) if chosen_tools else [], tool_log, True,
-                     agent_usage={"agent": usage}, consistency=info)
+                     agent_usage={"agent": usage}, consistency=info,
+                     agent_runs={f"sample:{i + 1}": r for i, r in enumerate(runs)})

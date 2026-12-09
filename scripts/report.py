@@ -24,8 +24,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "report")
     ap.add_argument("--latest", action="store_true", help="when a cell has several runs, take the newest")
     ap.add_argument("--no-figures", action="store_true")
+    ap.add_argument("--rescored", metavar="TAG", help="use the results made by scripts/rescore.py --tag TAG instead of the originals")
     a = ap.parse_args()
-    runs = pick_runs(a.runs, latest=a.latest)
+    runs = pick_runs(a.runs, latest=a.latest, tag=a.rescored)
     written = build_report(runs, a.out, figures=not a.no_figures)
     print(f"{len(runs)} runs ({len({r.model for r in runs})} models) -> {a.out}")
     if n := unsplit_count(runs):

@@ -204,4 +204,5 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
     orchestration = {"routing": routing_info, "specialists": spec_info, "merge": merge_info, "overlap": overlap,
                      "timing": timing, "specialists_failed": [p for p in parts if p not in answered],
                      "specialists_no_relevant": no_relevant}
-    return RunResult(combined, retrieved, tool_log, True, None, usage, orchestration)
+    agent_runs = {"router": router, **{f"specialist:{p}": r for p, r in spec_runs.items()}, **({"merger": merger} if merger else {})}
+    return RunResult(combined, retrieved, tool_log, True, None, usage, orchestration, agent_runs=agent_runs)
