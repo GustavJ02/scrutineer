@@ -89,17 +89,20 @@ class RuleIndex:
                 "table_overrides_sha256")
         return hashlib.sha256(json.dumps({k: self.meta.get(k) for k in keys}, sort_keys=True).encode()).hexdigest()
 
-    def search(self, query: str, k: int | None = None, part: str | None = None) -> list[Hit]:
-        """Hybrid search; ``part`` (e.g. \"T\") restricts the results to rules of that rulebook part."""
+    def search(self, query: str, k: int | None = None, part: str | None = None, mode: str = "hybrid") -> list[Hit]:
+        """Hybrid search; ``part`` (e.g. \"T\") restricts the results to rules of that rulebook part. ``mode="bm25"``
+        skips the dense half (no embedding model is used); only the read-only lookup CLI uses it."""
         s = self.settings
         k = min(k or s.default_k, s.max_k if k is None else max(k, 1))
-        with self._lock:
-            q = self.embedder.embed_query(query)
-        scores = self.matrix @ q
-        if part is not None:
-            scores = np.where(np.array([p == part for p in self._part_of]), scores, -np.inf)
-        dense = [i for i in np.argsort(-scores)[: s.dense_top_n] if np.isfinite(scores[i])]
-        dense_rank = {self.ids[i]: r for r, i in enumerate(dense)}
+        dense_rank: dict[str, int] = {}
+        if mode == "hybrid":
+            with self._lock:
+                q = self.embedder.embed_query(query)
+            scores = self.matrix @ q
+            if part is not None:
+                scores = np.where(np.array([p == part for p in self._part_of]), scores, -np.inf)
+            dense = [i for i in np.argsort(-scores)[: s.dense_top_n] if np.isfinite(scores[i])]
+            dense_rank = {self.ids[i]: r for r, i in enumerate(dense)}
         bm25_rank: dict[str, int] = {}
         if fts := _fts_query(query):
             if part is None:

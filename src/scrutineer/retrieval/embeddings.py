@@ -49,6 +49,16 @@ class E5Embedder:
         return {"sentence_transformers": sentence_transformers.__version__, "torch": torch.__version__}
 
 
+class NullEmbedder:
+    """Placeholder for code paths that never embed (lookups by id, BM25-only search)."""
+
+    def embed_passages(self, texts: list[str]) -> Matrix:
+        raise RuntimeError("NullEmbedder cannot embed")
+
+    def embed_query(self, text: str) -> npt.NDArray[np.float32]:
+        raise RuntimeError("NullEmbedder cannot embed")
+
+
 class HashEmbedder:
     """Deterministic bag-of-words hashing embedder (tests only)."""
 
