@@ -45,6 +45,10 @@ class ModelConfig(BaseModel):
     base_url_env: str | None = None  # env var that overrides base_url (keep machine-specific hosts out of the repo)
     api_key_env: str | None = None  # env var holding a bearer token, if the server wants one
     context_window: int | None = None  # tokens; REQUIRED for openai_compat. Ollama: sent as num_ctx. vLLM: must equal --max-model-len
+    # Exact weights that were served (recorded in the config hash; the server is started from these, see README):
+    checkpoint: str | None = None  # Hugging Face repo id of the served checkpoint
+    checkpoint_revision: str | None = None  # commit sha of that repo, passed to `vllm serve --revision`
+    quantization: str | None = None  # method, bits and who made the quantised build
     thinking: bool | None = None  # True/False switches the model's thinking; None leaves the model's default
     thinking_kwarg: str = "enable_thinking"  # chat-template kwarg for vllm / llama.cpp (the key differs between model families)
     sampling: dict[str, float | int] = {}  # temperature, top_p, top_k, min_p, presence_penalty, repetition_penalty, ...
