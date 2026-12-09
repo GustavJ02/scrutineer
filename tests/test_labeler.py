@@ -223,8 +223,11 @@ def test_triage_classes_and_precedence() -> None:
     assert categorize(t1, fl("q2", verdict=None, short_answer="25.0 millimetres", rule_ids=["A 1.1.3"]))[0] == "A"
     assert categorize(t1, fl("q2", verdict=None, short_answer="30 mm", rule_ids=["A 1.1.3"]))[0] == "C"
     unverified = fl("q1")
-    unverified.quote_problems = ["quote not found"]
+    unverified.quote_problems = ["quote not found in A 1.1.1: 'x'"]
     assert categorize(a, unverified)[0] == "B"
+    uncited = fl("q1")
+    uncited.quote_problems = ["evidence for A 1.1.2, which is not among the cited rule_ids"]
+    assert categorize(a, uncited)[0] == "A"  # quoting a rule it did not list is a note, not a failed check
 
 
 def test_triage_report_content(index: RuleIndex) -> None:

@@ -41,7 +41,7 @@ def categorize(q: Question, f: FableLabel) -> tuple[str, list[str]]:
         reasons.append("flags: " + ", ".join(sorted({x["type"] for x in f.flags})))
     if set(f.rule_ids) != set(q.gold_rule_ids):
         reasons.append("rule ids differ")
-    if f.quote_problems:
+    if [p for p in f.quote_problems if "not among the cited" not in p]:  # a quote from an uncited rule is only a note
         reasons.append("evidence quotes could not all be verified")
     return ("B", reasons) if reasons else ("A", [])
 
@@ -65,7 +65,7 @@ def _block(q: Question, f: FableLabel, cat: str, reasons: list[str]) -> list[str
     out += [f"**Recommendation:** {f.recommendation}" + (f". Proposed fix: {f.proposed_fix}" if f.proposed_fix else ""), ""]
     out += ["**Evidence:**"] + [f"- {e['rule_id']}: \"{e['quote']}\"" for e in f.evidence] or ["(none)"]
     if f.quote_problems:
-        out += ["", "**Could not verify automatically:**"] + [f"- {p}" for p in f.quote_problems]
+        out += ["", "**Notes from the automatic evidence check:**"] + [f"- {p}" for p in f.quote_problems]
     return out + ["", "---", ""]
 
 
