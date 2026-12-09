@@ -5,7 +5,7 @@ setup: single_orchestrator
 model: claude-haiku-5-5
 system: single_orchestrator
 retrieval: default
-benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl]
+benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl]
 statuses: [verified]
 repeats: 3
 concurrency: 1

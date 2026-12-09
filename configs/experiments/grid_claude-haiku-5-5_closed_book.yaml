@@ -5,7 +5,7 @@ setup: closed_book
 model: claude-haiku-5-5
 system: closed_book
 retrieval: default
-benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl]
+benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl]
 statuses: [verified]
 repeats: 3
 concurrency: 4

@@ -9,6 +9,7 @@
 benchmark:
   - benchmark/questions/seed.jsonl
   - benchmark/questions/batch1.jsonl
+  - benchmark/questions/batch2.jsonl
 statuses: [verified]
 retrieval: default
 

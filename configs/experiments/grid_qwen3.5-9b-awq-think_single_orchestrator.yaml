@@ -5,7 +5,7 @@ setup: single_orchestrator
 model: qwen3.5-9b-awq-think
 system: single_orchestrator
 retrieval: default
-benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl]
+benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl]
 statuses: [verified]
 repeats: 2
 concurrency: 2
