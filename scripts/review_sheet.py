@@ -29,7 +29,7 @@ INTERPRETATION_WORDS = ("interpret", "intent", "clarif", "ambigu", "spirit", "no
 
 def interpretation_section(con: sqlite3.Connection) -> list[str]:
     out = ["# Part A: rules about interpreting the rules", "",
-           "Read these when applying the verdict definitions (`not_allowed` includes a rule's intent, A 3.5.1; `not_specified` covers ambiguity, conflict and dependence on intent or an official interpretation, A 3.1.3-3.1.4, A 3.6). Selected sections: "
+           "Read these when applying the verdict definitions (`not_allowed` includes a rule's intent, A 3.5.1; `not_specified` is only for a case that the rules themselves defer to the Event Handbook or another document outside the rulebook, A 3.1.3-3.1.4; ambiguity, conflict and intent are decided as allowed or not_allowed). Selected sections: "
            + ", ".join(f"{i} ({con.execute('SELECT title FROM nodes WHERE id=?', (i,)).fetchone()[0]})"
                        for i in INTERPRETATION_SECTIONS) + f"; plus {', '.join(INTERPRETATION_RULES)}.", ""]
     ids: list[str] = []

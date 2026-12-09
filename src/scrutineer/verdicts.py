@@ -16,8 +16,10 @@ DEFINITIONS: dict[Verdict, str] = {
     Verdict.ALLOWED: "the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied",
     Verdict.NOT_ALLOWED: "a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated",
     Verdict.NOT_SPECIFIED: (
-        "the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a rule's "
-        "intent or an official interpretation (A 3.1.3-3.1.4, A 3.6)"
+        "the rules themselves leave the deciding value, deadline, form or procedure to the Event Handbook or another document "
+        "outside the rulebook (A 3.1.3-3.1.4) and do not state it, so the rules text cannot settle the case; ambiguous wording, "
+        "conflicting rules and questions of intent are not this case: decide them with the reading the rules best support, as "
+        "allowed or not_allowed"
     ),
     Verdict.NOT_APPLICABLE: "the question asks for a value or fact (a lookup), not a yes/no judgement",
 }

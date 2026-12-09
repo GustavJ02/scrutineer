@@ -104,8 +104,8 @@ python scripts/labeling_triage.py --questions benchmark/questions/batch1.jsonl -
   tier-4 scenarios present, tier-1 answers are values, every claimed scenario fact appears in the scenario,
   `not_specified` names its ambiguity, slot constraints met, no near-duplicates (also against `seed.jsonl`). A failure
   means redrafting.
-- **`not_specified` is a ceiling, not a quota.** Under the definitions, "no rule mentions it" is `allowed`; a
-  `not_specified` needs a named ambiguity, conflict or intent question.
+- **`not_specified` means a named deferral.** Under the definitions, "no rule mentions it" is `allowed`; a `not_specified` needs a
+  rule that itself leaves the deciding value, form or procedure to the Event Handbook (or another document outside the rulebook).
 - **Two kinds of `not_specified`.** Genuine *ambiguity* turned out to be too rare and too subjective to build a class on (batch 1:
   2 candidates in 8 hunts; batch 2: 2 in 16; the author resolved all of them to a definite verdict), so the evaluation set has none.
   What it has instead is **deferral questions** (`questions/batch3.jsonl`, ids `b3-t2-<nn>`): the rulebook itself says that a value,
@@ -125,24 +125,28 @@ excluded document, and models cannot see it.
 1. **Verdicts** (the same definitions are given to the models; `src/scrutineer/verdicts.py` is the single source):
    - `allowed`: the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied.
    - `not_allowed`: a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated.
-   - `not_specified`: the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a
-     rule's intent or an official interpretation (A 3.1.3-3.1.4, A 3.6).
+   - `not_specified`: the rules themselves leave the deciding value, deadline, form or procedure to the Event Handbook or
+     another document outside the rulebook (A 3.1.3-3.1.4) and do not state it, so the rules text cannot settle the case;
+     ambiguous wording, conflicting rules and questions of intent are not this case: decide them with the reading the rules best
+     support, as `allowed` or `not_allowed`.
    - `not_applicable` (tier 1, `gold_verdict` null): the question asks for a value or fact.
 2. **Tier 1** answers must be checkable automatically: a value with its unit, a single term, or a rule id.
    Write `gold_answer` the way a normalized comparison can match it (`25 mm`, not "about an inch"). Models give a
    bare `short_answer`; exact match compares it with `gold_answer` after normalising units, spacing, decimals and
    thousands separators (`2.0 millimetres` = `2 mm`, `11 320` = `11320`).
-3. **`not_specified` is the judgement-heavy label.** Read every applicable rule first, searching the whole PDF. If
-   they settle the question, the verdict is `allowed` (no rule forbids it and every applicable rule is satisfied, even
-   if no sentence says "is allowed" and even if no rule mentions the thing at all) or `not_allowed` (an applicable rule
-   or its intent is violated). Use `not_specified` only when the rules do not settle it: ambiguous wording, conflicting
-   rules, or an answer that depends on a rule's intent or an official interpretation. Do not use it as a hedge, and not
-   for a scenario that merely lacks a fact (fix the scenario, see below).
+3. **`not_specified` is only for a named deferral.** Read every applicable rule first, searching the whole PDF. If they
+   settle the question, the verdict is `allowed` (no rule forbids it and every applicable rule is satisfied, even if no
+   sentence says "is allowed" and even if no rule mentions the thing at all) or `not_allowed` (an applicable rule or its intent
+   is violated). If the wording is ambiguous, rules conflict or intent decides, choose the reading the rules best support and
+   label it `allowed` or `not_allowed` (the author did this for every ambiguity batches 1-2 turned up). Use `not_specified`
+   only when a rule itself says that the deciding value, deadline, form or procedure is defined in the Event Handbook or
+   elsewhere outside the rulebook and the rules do not state it (confirm by searching the PDF). Do not use it as a hedge, and
+   not for a scenario that merely lacks a fact (fix the scenario, see below).
 4. **Gold rules** (`gold_rule_ids`) are the leaf rules needed to justify the verdict: every rule a correct answer
    needs, and no others. Cite the specific rule, not its section; a model citing the parent one level up is accepted
    by the lenient metric only. At least one is required for `allowed`, `not_allowed` and tier-1 lookups. For
-   `not_specified`, list the rules whose wording is ambiguous or that conflict, or the rule whose intent is in
-   question; if no particular rule is involved, leave the list empty.
+   `not_specified`, list the rule that defers the matter to the Event Handbook (and any rule a reader must check to see that
+   nothing else states it); if no particular rule is involved, leave the list empty.
    For a question with empty gold, recall and precision are undefined and excluded from averages; hallucinated-ID
    and citation rates still count.
 5. **Complete scenarios.** A tier-4 scenario must state every fact that the applicable rules depend on (dimensions,

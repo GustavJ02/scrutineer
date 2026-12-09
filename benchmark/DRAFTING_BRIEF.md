@@ -8,13 +8,14 @@ label, so a question whose answer you had to guess is worse than no question. Qu
 ## Verdict definitions (use exactly these)
 - allowed: the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied
 - not_allowed: a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated
-- not_specified: the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a rule's intent or an official interpretation (A 3.1.3-3.1.4, A 3.6)
+- not_specified: the rules themselves leave the deciding value, deadline, form or procedure to the Event Handbook or another document outside the rulebook (A 3.1.3-3.1.4) and do not state it, so the rules text cannot settle the case; ambiguous wording, conflicting rules and questions of intent are not this case: decide them with the reading the rules best support, as allowed or not_allowed
 - not_applicable (tier 1 only; `gold_verdict` is null): the question asks for a value or fact (a lookup), not a yes/no judgement
 
 **The trap:** "the rulebook does not mention it" is **not** `not_specified`. If no rule forbids a design and every
-applicable rule is satisfied, the verdict is `allowed`. `not_specified` needs a *named* reason: ambiguous wording
-(say which words and the two readings), two rules that conflict (name both), or an answer that turns on a rule's
-intent or an official interpretation.
+applicable rule is satisfied, the verdict is `allowed`. `not_specified` needs a *named deferral*: a rule that itself leaves the
+deciding value, deadline, form or procedure to the Event Handbook (or another document outside the rulebook). Ambiguous
+wording, conflicting rules and questions of intent are decided with the best-supported reading and labelled `allowed` or
+`not_allowed`.
 
 ## Tiers
 1. **Lookup.** Ask for one value or fact in your own words ("How far must ...?"). `gold_verdict` is null and
@@ -44,28 +45,17 @@ scope in the question text, and then give every fact that the rules in that scop
 ## Slot constraints
 - `changed`: the gold rules must include a rule that appears directly in the changelog (the packet marks them).
 - `cross_part`: the gold rules must come from at least two rulebook parts (the packet's rules do).
-- `ns_hunt`: look for a **genuine** `not_specified` among the packet's rules (ambiguity, conflict, intent). If there is
-  none, write a normal question and say so in `_notes.ns_found: false`. Five real ones beat ten forced ones; this is a
-  ceiling, not a quota. A slot with a one-rule packet will usually come back `false`: that is the expected outcome.
-  Never invent an ambiguity by leaving a fact out of the scenario; a missing fact is a defect, not a `not_specified`.
+- `ns_hunt`: retired (batch 2 hunted for real ambiguities; none held up, see below). Draft a normal question. A missing fact in
+  a scenario is a defect, never a `not_specified`.
 
-## Hunting for a genuine `not_specified` (hunt slots, batch 2)
-A hunt slot's packet is a whole chapter, not a single rule. Read all of it, follow the cross-references with
-`scripts/rule_cli.py`, and look for a place where the rules really do not settle a situation:
-1. **Conflict:** two rules that both apply and point to different outcomes (name both).
-2. **Judgement left to officials:** a requirement worded by degree or discretion (sufficient, adequate, appropriate,
-   reasonable, deemed, as determined by, intent) where the scenario cannot say what the officials would accept.
-3. **Unscoped or undefined term:** a rule with no stated subject, or a word the rulebook never defines, where both
-   readings are defensible *after* you have read the heading, the neighbouring rules and the definitions.
-4. **Explicit gap:** a case the rules themselves say needs an official interpretation (A 3.1.3-3.1.4, A 3.6).
-An ambiguity that a heading, the sentence structure, a neighbouring rule or a definition resolves is **not** an
-ambiguity: the author has already resolved two such cases to a definite verdict. Write the question so that its verdict
-turns on that one point and on nothing else (all other facts stated, all other rules clearly satisfied or irrelevant).
-For `not_specified`, `_notes.risky_reading` is the best argument for a definite verdict (allowed or not_allowed) and
-why it fails. Expect a genuine case in perhaps half of the chapters. If you find none, write a normal question from
-the chapter and set `_notes.ns_found: false`; that is a good outcome, a forced ambiguity is a defect. Choose the
-cleanest ambiguity if you find several; tier 2 = one rule is unclear, tier 3 = rules conflict or must be combined,
-tier 4 = a design scenario that hits it.
+## `not_specified` questions (deferral only)
+`not_specified` is used only where the rulebook itself leaves the deciding value, deadline, form or procedure to the Event
+Handbook (or another document outside the rulebook): the gold rule is that deferral rule (for example "the deadline specified in
+the Event Handbook"), and the scenario states a case that only that value decides. Before drafting one, search the whole PDF to
+confirm that no other rule states the value. Ambiguous wording, conflicting rules and questions of intent are **not**
+`not_specified`: choose the reading the rules best support, label it `allowed` or `not_allowed`, and argue the other reading
+wrong in `_notes.risky_reading`. (Batches 1-2 hunted for genuine ambiguities; the author resolved every candidate to a definite
+verdict, so that hunt was retired. Batch 3 holds the deferral questions.)
 
 ## Hard requirements (the gates in `scripts/check_drafts.py` enforce most of them)
 1. **Complete scenarios.** The question plus scenario must state **every fact the applicable rules depend on**
@@ -82,11 +72,11 @@ tier 4 = a design scenario that hits it.
 5. **No figures, tables or formulas** as the basis of the answer. Do not rely on FAQs, the Event Handbook or earlier
    editions: only the PDF text.
 6. **`_notes.risky_reading` (tiers 2-4, required).** The most plausible *other* verdict a careful reader could reach, and
-   why it is wrong. If you cannot argue it wrong from the rule text, the question is not ready: fix the scenario, or make
-   it a genuine `not_specified`, or drop it. A reading that depends on one word of a rule ("the segments" without "all")
-   is an ambiguity, not a case for a definite verdict.
-7. **`not_specified`:** `_notes.ambiguity` names the ambiguity, the conflicting rules or the intent question, and
-   `gold_rule_ids` are the rules involved.
+   why it is wrong. If you cannot argue it wrong from the rule text, the question is not ready: fix the scenario or drop it.
+   A reading that depends on one word of a rule ("the segments" without "all") is an ambiguity: decide it with the
+   best-supported reading, or drop the question.
+7. **`not_specified`:** `_notes.ambiguity` names the deferral (which rule leaves which value, form or procedure to the Event
+   Handbook), and `gold_rule_ids` is that rule.
 
 ## Output
 One JSON object per line, in the file you are told to write. Use the slot id exactly.

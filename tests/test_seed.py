@@ -31,3 +31,32 @@ def test_seed_verdicts_balanced() -> None:
 def test_seed_matches_rule_db() -> None:
     problems = [p for p in check(load_questions([SEED]), DB) if p.startswith("ERROR")]
     assert problems == []
+
+
+def test_every_not_specified_in_the_evaluation_files_is_a_named_deferral() -> None:
+    """The definition says not_specified is only for a case that a rule itself leaves to the Event Handbook (or another document
+    outside the rulebook). So in every non-dev question file, a not_specified question must have a gold rule whose text defers
+    to it. (seed.jsonl is the dev split; its five older not_specified labels are ambiguity-based and are not evaluated.)"""
+    import sqlite3
+    from pathlib import Path
+
+    import pytest
+
+    from scrutineer.eval.benchmark import load_questions
+
+    root = Path(__file__).resolve().parents[1]
+    db = root / "data" / "rulebook.db"
+    if not db.exists():
+        pytest.skip("the rule database is not on this machine (it is gitignored)")
+    con = sqlite3.connect(db)
+    checked = 0
+    for f in sorted((root / "benchmark" / "questions").glob("*.jsonl")):
+        if f.name == "seed.jsonl":
+            continue
+        for q in load_questions([f]):
+            if q.gold_verdict != "not_specified":
+                continue
+            texts = [con.execute("SELECT text FROM nodes WHERE id=?", (r,)).fetchone()[0] for r in q.gold_rule_ids]
+            assert any("Event Handbook" in " ".join(t.split()) for t in texts), f"{q.id}: no gold rule defers to the Event Handbook"
+            checked += 1
+    assert checked >= 10  # batch 3

@@ -2,7 +2,7 @@
 
 A *slot* fixes what one new question must look like before anyone drafts it: its id and tier, whether its gold rules
 must include a rule changed in the changelog, whether its gold rules must span two rulebook parts, and whether it is
-a hunt for a genuine ``not_specified`` (a real ambiguity, conflict or intent question; the drafter writes a normal
+a hunt for a genuine ``not_specified`` (batch 2 hunted for real ambiguities; none held up, so hunts are retired; the drafter writes a normal
 question when none is found). Slots are drawn with a seeded RNG from the eligible rules, so they do not depend on
 anyone's taste; a *packet* is a slot plus the full text of its seed rule and of related rules.
 

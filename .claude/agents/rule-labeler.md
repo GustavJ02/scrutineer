@@ -17,7 +17,7 @@ rely on memory of earlier editions; rules change every year.
 Verdict definitions (use exactly these):
 - allowed: the rules explicitly permit it, or no rule forbids it and every applicable rule is satisfied
 - not_allowed: a rule forbids it, or an applicable rule (or its intent, A 3.5.1) is violated
-- not_specified: the rules do not settle it: the wording is ambiguous, rules conflict, or the answer depends on a rule's intent or an official interpretation (A 3.1.3-3.1.4, A 3.6)
+- not_specified: the rules themselves leave the deciding value, deadline, form or procedure to the Event Handbook or another document outside the rulebook (A 3.1.3-3.1.4) and do not state it, so the rules text cannot settle the case; ambiguous wording, conflicting rules and questions of intent are not this case: decide them with the reading the rules best support, as allowed or not_allowed
 - not_applicable: the question asks for a value or fact (a lookup), not a yes/no judgement (tier 1: give the value instead of a verdict)
 
 For each question:

@@ -100,8 +100,10 @@ ambiguity was too rare and subjective. The seed's five are dev-only and unverifi
 
 The rules PDF only. FAQs, the Event Handbook and official announcements are excluded. Verdicts: `allowed` means the
 rules explicitly permit it or no rule forbids it and every applicable rule is satisfied; `not_allowed` means a rule or
-an applicable rule's intent (A 3.5.1) forbids it or is violated; `not_specified` means the rules do not settle it
-(ambiguous wording, conflicting rules, or dependence on intent or an official interpretation, A 3.1.3-3.1.4, A 3.6).
+an applicable rule's intent (A 3.5.1) forbids it or is violated; `not_specified` means the rules themselves leave
+the deciding value, deadline, form or procedure to the Event Handbook or another document outside the rulebook (A 3.1.3-3.1.4)
+and do not state it; ambiguous wording, conflicting rules and questions of intent are decided with the best-supported reading
+(`allowed` / `not_allowed`).
 The definitions live in `src/scrutineer/verdicts.py` and are shared by prompts, labels and scorer.
 
 ## Layout

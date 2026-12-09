@@ -23,8 +23,8 @@ Check that
 {{VERDICTS}}
 
 Use "not_specified" when {{NOT_SPECIFIED}}. So a "not_specified" verdict is wrong if the rules you can read do settle
-the question, and a definite verdict is wrong if they do not (ambiguous wording, conflicting rules, or an answer that
-depends on a rule's intent). A design is "allowed" if no rule forbids it and every applicable rule is satisfied, and
+the question (including by the reading they best support), and a definite verdict is wrong if the deciding value, form or
+procedure is left to the Event Handbook and the rules do not state it. A design is "allowed" if no rule forbids it and every applicable rule is satisfied, and
 "not_allowed" if an applicable rule is violated, including its intent (A 3.5.1).
 
 Accept the answer if it is supported by the rule text, even if you would word it differently, cite more rules or add

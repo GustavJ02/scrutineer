@@ -180,8 +180,10 @@ def test_not_specified_definition_shared_by_prompt() -> None:
     text = DEFINITIONS[Verdict.NOT_SPECIFIED]
     assert "no rule forbids it and every applicable rule is satisfied" in DEFINITIONS[Verdict.ALLOWED]
     assert "A 3.5.1" in DEFINITIONS[Verdict.NOT_ALLOWED]
-    assert "the rules do not settle it" in text and "ambiguous" in text and "rules conflict" in text
-    assert "A 3.1.3-3.1.4" in text and "intent" in text
+    # not_specified is only for a deferral to the Event Handbook; ambiguity, conflict and intent are decided as allowed/not_allowed
+    assert "Event Handbook" in text and "A 3.1.3-3.1.4" in text and "outside the rulebook" in text
+    assert "ambiguous wording, conflicting rules and questions of intent are not this case" in text
+    assert "allowed or not_allowed" in text and "do not state it" in text
     for name in ("closed_book.md", "single.md"):
         assert text in load_prompt(name)
 
