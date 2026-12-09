@@ -78,6 +78,35 @@ python scripts/agreement.py         # pairwise agreement: claude_draft, gustav, 
   caps the spend per question (default $3). A first run on ten questions cost about $1.50 in total. `--model` only
   exists to test the plumbing with a cheap model and refuses to write into `labels_fable.jsonl`.
 
+## Growing the benchmark (batches)
+New questions go into their own file (`questions/batch1.jsonl`, ids `b1-t<tier>-<nn>`), never into `seed.jsonl`, so
+labels and verification of the seed are not disturbed. Several files can be listed in an experiment's `benchmark:`.
+
+```bash
+python scripts/sample_rules.py                     # 80 seeded slots + rule packets (data/drafting/) + your reserved ids (ids only)
+# draft one question per slot following benchmark/DRAFTING_BRIEF.md (subagents or by hand) -> data/drafting/out_*.jsonl
+python scripts/check_drafts.py data/drafting/out_1.jsonl        # mechanical gates; fix every error
+python scripts/assemble_batch.py data/drafting/out_*.jsonl      # -> benchmark/questions/batch1.jsonl (refuses on errors)
+python scripts/prepare_labeler.py --questions benchmark/questions/batch1.jsonl \
+    --reserved-file data/labeler_reserved_b1.txt               # blind sheets for the Fable labeler (reserved ids excluded)
+python scripts/run_labeler.py --api-key --questions benchmark/questions/batch1.jsonl \
+    --reserved-file data/labeler_reserved_b1.txt --out data/labels_fable_b1.jsonl
+python scripts/import_fable_labels.py data/labels_fable_b1.jsonl --questions benchmark/questions/batch1.jsonl
+python scripts/labeling_triage.py --questions benchmark/questions/batch1.jsonl --labels data/labels_fable_b1.jsonl \
+    --reserved data/labeler_reserved_b1.txt --out data/labeling_triage_b1.md
+```
+- **Slots are drawn first** with a seeded RNG: tier counts (12/20/28/20), 30% on rules changed in the changelog, 42% of
+  the tier 3-4 questions spanning two rulebook parts (so routing and the orchestrator are tested on cross-part
+  reasoning), every part covered, and up to 8 hunts for a genuine `not_specified`. The author's blind-labelling sample
+  (20%, stratified by tier) is drawn from the slot ids before any question exists.
+- **Gates** (`src/scrutineer/eval/quality.py`): no rule id in the text, no eight-word run copied from a gold rule,
+  tier-4 scenarios present, tier-1 answers are values, every claimed scenario fact appears in the scenario,
+  `not_specified` names its ambiguity, slot constraints met, no near-duplicates (also against `seed.jsonl`). A failure
+  means redrafting.
+- **`not_specified` is a ceiling, not a quota.** Under the definitions, "no rule mentions it" is `allowed`; a
+  `not_specified` needs a named ambiguity, conflict or intent question.
+- Drafts stay `claude_draft` / `draft`; only you verify. The Fable labels and your own labels are the independent check.
+
 ## Scope
 The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
 are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "the rules text of the PDF does not settle it"; the true competition answer may be in an

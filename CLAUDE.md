@@ -64,6 +64,9 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   in `.claude/hooks/labeler_guard.py` (fail closed, tested). Never widen it to `benchmark/`, `data/review_seed*.md`,
   `data/labels_*` or `runs/`. Its evidence quotes live in `data/` only; the benchmark file gets categories, never
   quotes. It never edits gold fields or status.
+- New questions are drafted in separate batch files (`benchmark/questions/batch<N>.jsonl`, ids `b<N>-t<tier>-<nn>`),
+  from seeded slots, and must pass `scripts/check_drafts.py` before assembly. Labeler runs for a batch always pass
+  `--questions`, `--reserved-file` and `--out` for that batch; a batch run can never touch the seed or reserved ids.
 - Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
   `reviewed: true` entries apply.
 

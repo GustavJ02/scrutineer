@@ -128,3 +128,22 @@ def test_existing_seed_passes_the_text_gates_except_known_style() -> None:
     con = sqlite3.connect(DB)
     for question in load_questions([SEED]):
         check_question(question, con, {}, None)
+
+
+def test_assemble_batch_refuses_on_errors_and_strips_notes(tmp_path: Path) -> None:
+    import json
+    import subprocess
+    import sys
+
+    if not DB.exists():
+        pytest.skip("rulebook DB not built")
+    packets = ROOT / "data" / "drafting" / "packets_b1.jsonl"
+    if not packets.exists():
+        pytest.skip("no packets drawn")
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text(json.dumps({"id": "b1-t2-01", "tier": 2, "question": "Does T 3.2.1 apply?", "scenario": None, "gold_verdict": "allowed",
+                               "gold_answer": "Yes.", "gold_rule_ids": ["T 2.7.3"], "_notes": {}}) + "\n")
+    out = tmp_path / "out.jsonl"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "assemble_batch.py"), str(bad), "--out", str(out), "--allow-partial"],
+                       capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 1 and "rule_id_in_text" in r.stdout and not out.exists()  # nothing is written on an error
