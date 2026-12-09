@@ -105,6 +105,31 @@ def render_question_sheet(q: Question, con: sqlite3.Connection, extra_hits: Call
     return "\n".join(out)
 
 
+def write_sheets(workspace: Path, questions: list[Question], reserved: set[str], con: sqlite3.Connection,
+                 extra_hits: Callable[[Question], list[str]] | None = None) -> list[str]:
+    """Write ``q/<id>.md`` for every question that is not reserved. Only those files are written or replaced: sheets of
+    other question files (another batch) in the same workspace are never touched. Returns the ids written."""
+    (workspace / "q").mkdir(parents=True, exist_ok=True)
+    written = []
+    for q in questions:
+        if q.id not in reserved:
+            (workspace / "q" / f"{q.id}.md").write_text(render_question_sheet(q, con, extra_hits))
+            written.append(q.id)
+    return written
+
+
+def select_ids(sheets: list[str], question_ids: list[str], reserved: set[str], requested: list[str] | None) -> list[str]:
+    """Which questions a labeler run may label: those with a sheet that belong to the question file. Reserved ids and
+    ids of another question file are refused, whatever was requested."""
+    ids = requested if requested else [i for i in sheets if i in set(question_ids)]
+    foreign = [i for i in ids if i not in question_ids]
+    nosheet = [i for i in ids if i not in sheets]
+    blocked = sorted(set(ids) & reserved)
+    if foreign or nosheet or blocked:
+        raise ValueError(f"not in this question file: {foreign}; no sheet: {nosheet}; reserved (never labelled): {blocked}")
+    return ids
+
+
 def render_blind_sheet(
     questions: list[Question],
     con: sqlite3.Connection,

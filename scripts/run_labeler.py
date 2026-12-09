@@ -32,6 +32,7 @@ from typing import Any
 from scrutineer.env import load_dotenv
 from scrutineer.eval.benchmark import load_questions
 from scrutineer.eval.fable import parse_fable_jsonl
+from scrutineer.eval.labels import select_ids
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPT = ("Label question {qid}. Its sheet is data/labeler/q/{qid}.md. Follow your instructions and reply with exactly "
@@ -73,22 +74,27 @@ def main() -> None:
     ap.add_argument("--model", help="override the agent's model (plumbing tests only; needs --out)")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--questions", type=Path, default=ROOT / "benchmark" / "questions" / "seed.jsonl")
+    ap.add_argument("--reserved-file", type=Path, default=ROOT / "data" / "labeler_reserved.txt")
     a = ap.parse_args()
     if a.api_key:
         load_dotenv(ROOT / ".env")
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise SystemExit("--api-key: ANTHROPIC_API_KEY is not set in .env or the environment")
     print("billing:", "ANTHROPIC_API_KEY (from .env)" if a.api_key else "the claude.ai account", flush=True)
+    seed_file = ROOT / "benchmark" / "questions" / "seed.jsonl"
+    if a.questions.resolve() != seed_file.resolve() and not a.out:
+        raise SystemExit("another question file needs an explicit --out (and --reserved-file) so that its labels never "
+                         "mix with the seed labels in labels_fable.jsonl")
     out = a.out or ROOT / "data" / "labels_fable.jsonl"
     if a.model and not a.out:
         raise SystemExit("--model needs an explicit --out: labels from another model must not land in labels_fable.jsonl")
-    reserved = set((ROOT / "data" / "labeler_reserved.txt").read_text().split()) if (ROOT / "data" / "labeler_reserved.txt").exists() else set()
-    sheets = sorted(p.stem for p in (ROOT / "data" / "labeler" / "q").glob("*.md"))
-    ids = a.ids.split(",") if a.ids else sheets
-    missing = [i for i in ids if i not in sheets]
-    if missing or set(ids) & reserved:
-        raise SystemExit(f"no sheet for {missing}; reserved ids can never be labelled: {sorted(set(ids) & reserved)}")
     questions = load_questions([a.questions])
+    reserved = set(a.reserved_file.read_text().split()) if a.reserved_file.exists() else set()
+    sheets = sorted(p.stem for p in (ROOT / "data" / "labeler" / "q").glob("*.md"))
+    try:
+        ids = select_ids(sheets, [q.id for q in questions], reserved, a.ids.split(",") if a.ids else None)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     runs_dir = ROOT / "data" / "labeler_runs"
     runs_dir.mkdir(exist_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%S")

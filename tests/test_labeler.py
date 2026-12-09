@@ -290,3 +290,35 @@ def test_run_labeler_helpers_and_guards() -> None:
     assert "data/labeler/q/t2-01.md" in mod.PROMPT.format(qid="t2-01")
     low = mod.PROMPT.lower()
     assert "draft" not in low and "gold" not in low and "label" in low  # the prompt hints at nothing
+
+
+def test_batch_runs_cannot_touch_the_seed_or_reserved_questions(tmp_path: Path, index: RuleIndex) -> None:
+    from scrutineer.eval.labels import select_ids, write_sheets
+
+    seed_ids, batch_ids = ["t2-01", "t2-02"], ["b1-t2-01", "b1-t2-02", "b1-t2-03"]
+    sheets = [*seed_ids, *batch_ids]
+    reserved = {"b1-t2-03"}
+    assert select_ids(sheets, batch_ids, reserved - {"b1-t2-03"}, None) == batch_ids  # default: this file's sheets only
+    assert select_ids(sheets, batch_ids, {"b1-t2-03"}, ["b1-t2-01"]) == ["b1-t2-01"]
+    for bad in (["t2-01"], ["b1-t2-03"], ["b1-t2-01", "nope"]):
+        with pytest.raises(ValueError):
+            select_ids(sheets, batch_ids, {"b1-t2-03"}, bad)
+    with pytest.raises(ValueError):  # a reserved id is refused even when it is the default selection
+        select_ids(sheets, batch_ids, {"b1-t2-03"}, ["b1-t2-03"])
+    # writing a batch's sheets leaves the other question file's sheets alone and skips reserved ids
+    ws = tmp_path / "labeler"
+    (ws / "q").mkdir(parents=True)
+    (ws / "q" / "t2-01.md").write_text("SEED SHEET")
+    qs = [QS[0].model_copy(update={"id": i}) for i in batch_ids]
+    written = write_sheets(ws, qs, reserved, index.con)
+    assert written == ["b1-t2-01", "b1-t2-02"] and (ws / "q" / "t2-01.md").read_text() == "SEED SHEET"
+    assert not (ws / "q" / "b1-t2-03.md").exists()
+
+
+def test_run_labeler_needs_explicit_out_for_another_question_file() -> None:
+    import subprocess
+    import sys
+
+    r = subprocess.run([sys.executable, str(REPO / "scripts" / "run_labeler.py"), "--questions", "benchmark/questions/other.jsonl"],
+                       capture_output=True, text=True, cwd=REPO)
+    assert r.returncode != 0 and "explicit --out" in r.stderr
