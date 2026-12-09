@@ -1,13 +1,17 @@
-# Qwen3.5-9B, BF16 on one 32 GB GPU, served by vLLM (setup commands in README.md, "Local models").
+# Qwen/Qwen3.5-27B (dense), 4-bit AWQ build (QuantTrio/Qwen3.5-27B-AWQ, Hub size 21.9 GB), served by vLLM (setup commands in README.md, "Local models").
+# Both Qwen sizes use the SAME quantisation method and publisher (QuantTrio 4-bit AWQ), so the size comparison is not confounded by it.
 # Sampling = the Qwen authors' recommended general-task values for thinking mode (model card, checked 2026-12). Local
-# models do NOT use temperature 0, so the 3 repeats differ. No seed is sent.
+# models do NOT use temperature 0, so repeats differ. No seed is sent.
 # presence_penalty 1.5 is part of that recommendation; check on the first smoke run that it does not damage JSON tool calls.
-name: qwen3.5-9b-think
+name: qwen3.5-27b-awq-think
 provider: openai_compat
 server: vllm
-model_id: qwen3.5-9b                  # the --served-model-name of the vLLM server
+model_id: qwen3.5-27b                  # the --served-model-name of the vLLM server
 base_url: http://localhost:8000/v1   # the GPU machine's address goes into $SCRUTINEER_LOCAL_BASE_URL (.env), not into the repo
 base_url_env: SCRUTINEER_LOCAL_BASE_URL
+checkpoint: QuantTrio/Qwen3.5-27B-AWQ
+checkpoint_revision: 56f41874389615226dcd849ded92261a0286ff59
+quantization: "4-bit AWQ (vLLM auto-detects it), community build by QuantTrio, not an official Qwen release; base Qwen/Qwen3.5-27B"
 api_key_env: null
 context_window: 65536                # must equal the server's --max-model-len; checked against the server before the first call.
                                      # 64k, not 32k: the largest measured agent prompt is ~26k tokens (Claude's tokenizer), which a
@@ -19,6 +23,6 @@ sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalt
 timeout_s: 1800
 # --dry-run runtime estimate only. UNMEASURED guesses for a single stream on one 32 GB GPU; replace with measured values
 # (tokens/s from the first smoke run). The output multiplier scales the Haiku-measured output tokens (thinking models write more).
-est_output_tok_s: 90
-est_prefill_tok_s: 6000
+est_output_tok_s: 55
+est_prefill_tok_s: 2500
 est_output_multiplier: 2.0

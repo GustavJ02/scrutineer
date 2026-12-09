@@ -1,4 +1,5 @@
-"""Generate the experiment configs of the whole grid from ``configs/grid.yaml`` (one place for the benchmark list)."""
+"""Generate the experiment configs of the whole grid from ``configs/grid.yaml`` (one place for the benchmark list), and
+total what each pass of the grid will cost or take."""
 
 from __future__ import annotations
 
@@ -18,26 +19,26 @@ def experiment_name(model: str, setup: str) -> str:
 
 
 def experiments(grid: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """{experiment name: experiment config dict} for every (model, setup) cell of every group."""
+    """{experiment name: experiment config dict} for every (model, setup) cell of every pass of every group."""
     out: dict[str, dict[str, Any]] = {}
     for gname, g in grid["groups"].items():
-        for model in g["models"]:
-            for setup in g["setups"]:
-                if setup not in grid["setups"]:
-                    raise ValueError(f"group {gname}: unknown setup {setup!r}")
-                d = grid["setups"][setup]
-                budget = g.get("budget_usd")
-                exp: dict[str, Any] = {
-                    "name": experiment_name(model, setup), "setup": setup, "model": model, "system": d["system"],
-                    "retrieval": grid.get("retrieval", "default"), "benchmark": list(grid["benchmark"]),
-                    "statuses": grid.get("statuses"), "repeats": grid["repeats"],
-                    "concurrency": g.get("concurrency_by_setup", {}).get(setup, g["concurrency"]),
-                    "budget_usd": budget.get(setup) if isinstance(budget, dict) else budget,
-                    "overrides": d.get("overrides", {}),
-                }
-                if exp["name"] in out:
-                    raise ValueError(f"duplicate experiment {exp['name']}")
-                out[exp["name"]] = exp
+        budget = g.get("budget_usd")
+        for stage, p in g["passes"].items():
+            for model in g["models"]:
+                for setup in p["setups"]:
+                    if setup not in grid["setups"]:
+                        raise ValueError(f"group {gname}: unknown setup {setup!r}")
+                    exp: dict[str, Any] = {
+                        "name": experiment_name(model, setup), "stage": stage, "setup": setup, "model": model,
+                        "system": grid["setups"][setup]["system"], "retrieval": grid.get("retrieval", "default"),
+                        "benchmark": list(grid["benchmark"]), "statuses": grid.get("statuses"), "repeats": p["repeats"],
+                        "concurrency": g.get("concurrency_by_setup", {}).get(setup, g["concurrency"]),
+                        "budget_usd": budget.get(setup) if isinstance(budget, dict) else budget,
+                        "overrides": grid["setups"][setup].get("overrides", {}),
+                    }
+                    if exp["name"] in out:
+                        raise ValueError(f"duplicate experiment {exp['name']}")
+                    out[exp["name"]] = exp
     return out
 
 
@@ -47,3 +48,39 @@ def render(exp: dict[str, Any]) -> str:
 
 def generate(grid_path: Path = GRID_PATH) -> dict[str, str]:
     return {f"{name}.yaml": render(exp) for name, exp in experiments(load_yaml(grid_path)).items()}
+
+
+def plan(stage: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(per-cell estimates, totals per group and stage) for the committed grid, from ``--dry-run``'s estimator."""
+    from .config import load_named
+    from .eval.estimate import estimate, load_profiles, setup_key
+    from .eval.runner import ExperimentConfig, select_questions
+    from .agents.systems import SystemConfig
+    from .llm.base import ModelConfig
+
+    profiles = load_profiles()
+    cells: list[dict[str, Any]] = []
+    for name in experiments(load_yaml(GRID_PATH)):
+        exp = ExperimentConfig(**load_yaml(CONFIGS / "experiments" / f"{name}.yaml"))
+        if stage and exp.stage != stage:
+            continue
+        model = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
+        system = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
+        key = setup_key(exp.setup, system.name, model.effort)
+        est = estimate(len(select_questions(exp)), exp.repeats, key, system.samples, model, exp.concurrency, exp.budget_usd, profiles)
+        cells.append({"name": name, "stage": exp.stage, "model": exp.model, "setup": key, "repeats": exp.repeats,
+                      "local": model.provider != "anthropic", "estimate": est})
+    totals: dict[tuple[bool, str | None], dict[str, Any]] = {}
+    for c in cells:
+        t = totals.setdefault((c["local"], c["stage"]), {"local": c["local"], "stage": c["stage"], "cells": 0, "runs": 0,
+                                                         "cost_usd": 0.0, "hours": 0.0, "missing": 0, "over_budget": 0})
+        t["cells"] += 1
+        e = c["estimate"]
+        if e is None:
+            t["missing"] += 1
+            continue
+        t["runs"] += e["runs"]
+        t["cost_usd"] += e.get("cost_usd", 0.0)
+        t["hours"] += e.get("single_stream_hours", 0.0)
+        t["over_budget"] += bool(e.get("over_budget"))
+    return cells, list(totals.values())

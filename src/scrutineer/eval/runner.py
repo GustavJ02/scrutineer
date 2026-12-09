@@ -47,6 +47,7 @@ class ExperimentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    stage: str | None = None  # grid pass this run belongs to (first / second ...); a label, not part of the config hash
     setup: str | None = None  # label for the report grid (default: the system name; single_high_effort is `single` + effort override)
     model: str
     system: str

@@ -26,11 +26,32 @@ def test_the_committed_grid_files_are_what_the_generator_writes() -> None:
 
 def test_the_grid_matches_the_target_plan() -> None:
     api, local = GRID["groups"]["api"], GRID["groups"]["local"]
-    assert api["models"] == ["claude-sonnet-5-5", "claude-haiku-5-5"] and len(local["models"]) == 3
-    assert api["setups"] == ["closed_book", "single", "single_verifier", "single_orchestrator", "single_high_effort"]
-    assert local["setups"] == ["closed_book", "single", "single_verifier", "single_orchestrator", "single_self_consistency"]
+    assert api["models"] == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+    assert local["models"] == ["qwen3.5-27b-awq-think", "qwen3.5-27b-awq-nothink", "qwen3.5-9b-awq-think"]
+    assert api["passes"] == {"all": {"repeats": 3, "setups": ["closed_book", "single", "single_verifier", "single_orchestrator",
+                                                              "single_high_effort"]}}
+    # local: a first pass with the three cheap setups at 2 repeats, orchestrator and self-consistency as a second pass
+    assert local["passes"]["first"] == {"repeats": 2, "setups": ["closed_book", "single", "single_verifier"]}
+    assert local["passes"]["second"]["setups"] == ["single_orchestrator", "single_self_consistency"]
     assert len(CELLS) == 2 * 5 + 3 * 5
-    assert all(c["repeats"] == 3 and c["statuses"] == ["verified"] for c in CELLS.values())  # drafts can never run in the grid
+    assert all(c["statuses"] == ["verified"] for c in CELLS.values())  # drafts can never run in the grid
+    for c in CELLS.values():
+        assert c["repeats"] == (3 if c["model"].startswith("claude") else 2), c["name"]
+        assert c["stage"] == ("all" if c["model"].startswith("claude") else ("first" if c["setup"] in
+                              ("closed_book", "single", "single_verifier") else "second")), c["name"]
+
+
+def test_both_qwen_sizes_use_the_same_pinned_4bit_awq_build_method() -> None:
+    cfgs = {n: ModelConfig(**load_named("models", n)) for n in GRID["groups"]["local"]["models"]}
+    for n, m in cfgs.items():
+        assert m.checkpoint and m.checkpoint_revision and len(m.checkpoint_revision) == 40, n  # exact repo and commit
+        assert m.quantization and "4-bit AWQ" in m.quantization and "QuantTrio" in m.quantization, n
+        assert m.checkpoint.startswith("QuantTrio/") and m.checkpoint.endswith("-AWQ"), n
+    big, nothink, small = cfgs["qwen3.5-27b-awq-think"], cfgs["qwen3.5-27b-awq-nothink"], cfgs["qwen3.5-9b-awq-think"]
+    assert (big.checkpoint, big.checkpoint_revision) == (nothink.checkpoint, nothink.checkpoint_revision)  # one checkpoint, both modes
+    assert big.thinking is True and nothink.thinking is False and small.thinking is True  # small model: thinking on
+    assert big.checkpoint != small.checkpoint and big.model_id != small.model_id
+    assert big.context_window == nothink.context_window == small.context_window
     assert len({tuple(c["benchmark"]) for c in CELLS.values()}) == 1  # the benchmark list is set in one place
 
 
@@ -119,6 +140,21 @@ def test_dry_run_prints_the_plan_and_the_estimate_without_calling_anything(monke
     text = capsys.readouterr().out
     assert out_none is None and "7 questions x 3 repeats = 21 runs" in text and "estimate (token profile measured on Haiku" in text
     assert "cost: $" in text and "UNVERIFIED prices" in text
-    run_experiment(CONFIGS / "experiments" / "grid_qwen3.5-27b-think_single_self_consistency.yaml", dry_run=True)
+    run_experiment(CONFIGS / "experiments" / "grid_qwen3.5-27b-awq-think_single_self_consistency.yaml", dry_run=True)
     text = capsys.readouterr().out
     assert "runtime" in text and "peak simultaneous API calls ~ 6" in text and "UNMEASURED multiplier of 2.0" in text
+
+
+def test_grid_plan_totals_a_pass_from_the_same_estimator_as_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scrutineer.grid import plan
+
+    monkeypatch.setattr(runner, "select_questions", lambda exp: [object()] * 10)
+    cells, totals = plan("first")
+    assert len(cells) == 9 and {c["stage"] for c in cells} == {"first"} and all(c["local"] for c in cells)
+    (t,) = totals
+    assert t["stage"] == "first" and t["cells"] == 9 and t["runs"] == 9 * 10 * 2 and t["missing"] == 0
+    assert t["hours"] == pytest.approx(sum(c["estimate"]["single_stream_hours"] for c in cells)) and t["cost_usd"] == 0.0
+    cells_all, totals_all = plan()
+    assert len(cells_all) == 25 and {(t["local"], t["stage"]) for t in totals_all} == {(False, "all"), (True, "first"), (True, "second")}
+    api = next(t for t in totals_all if not t["local"])
+    assert api["cost_usd"] == pytest.approx(sum(c["estimate"]["cost_usd"] for c in cells_all if not c["local"])) and api["runs"] == 10 * 10 * 3

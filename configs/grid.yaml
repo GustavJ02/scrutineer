@@ -1,14 +1,15 @@
 # The experiment grid: every cell (model x setup) of the study, generated into configs/experiments/grid_*.yaml by
 #     python scripts/make_grid.py
 # Edit THIS file and regenerate; the generated experiment files are committed so that one file still describes one run.
+# `python scripts/grid_plan.py [--stage first]` prints what each pass will cost (API) or take (local).
 #
-# The benchmark is set here once. Only `verified` questions run (never drafts). Whether the seed questions belong in
-# the evaluation set or stay a development set is the author's decision: drop its line to hold it out.
+# The benchmark is set here once. Only `verified` questions run (never drafts). The seed questions are the dev split
+# (the system was tuned while looking at them) and every other question is the test split; the report shows test-only
+# main tables plus a dev-vs-test comparison. Seed questions only run once they are verified.
 benchmark:
   - benchmark/questions/seed.jsonl
   - benchmark/questions/batch1.jsonl
 statuses: [verified]
-repeats: 3
 retrieval: default
 
 # What each setup is. single_high_effort is the plain `single` system with the model's effort raised (config only).
@@ -20,19 +21,26 @@ setups:
   single_high_effort: {system: single, overrides: {model: {effort: high}}}
   single_self_consistency: {system: single_self_consistency}
 
+# A group is a set of models; its passes say which setups run together, with how many repeats, and in which order.
 groups:
   api:   # Claude: compute control = single_high_effort. Runner concurrency counts questions in flight; an orchestrator
          # question runs up to 4 specialists at once, so it gets concurrency 1 (peak 4 simultaneous calls everywhere).
     models: [claude-sonnet-5-5, claude-haiku-5-5]
-    setups: [closed_book, single, single_verifier, single_orchestrator, single_high_effort]
     concurrency: 4
     concurrency_by_setup: {single_orchestrator: 1}
     # Safety stops per experiment, sized from `run_experiment.py --dry-run` (with UNVERIFIED prices): the estimate for
     # the largest cell must stay below its cap or --dry-run warns that runs would be skipped.
     budget_usd: {closed_book: 5.0, single: 15.0, single_verifier: 30.0, single_orchestrator: 40.0, single_high_effort: 30.0}
-  local:   # open-weight models behind vLLM: compute control = self-consistency (k = 3 samples of `single`)
-    models: [qwen3.5-27b-think, qwen3.5-27b-nothink, qwen3.5-9b-think]
-    setups: [closed_book, single, single_verifier, single_orchestrator, single_self_consistency]
+    passes:
+      all: {repeats: 3, setups: [closed_book, single, single_verifier, single_orchestrator, single_high_effort]}
+  local:   # open-weight models behind vLLM, all 4-bit AWQ: compute control = self-consistency (k = 3 samples of `single`)
+    models: [qwen3.5-27b-awq-think, qwen3.5-27b-awq-nothink, qwen3.5-9b-awq-think]
     concurrency: 4
     concurrency_by_setup: {single_orchestrator: 2, single_self_consistency: 2}
     budget_usd: null
+    passes:
+      # first pass: the three setups whose agents are cheapest; 2 repeats to get a first look at the local models
+      first: {repeats: 2, setups: [closed_book, single, single_verifier]}
+      # second pass: orchestrator and self-consistency. 2 repeats so that every local cell has the same n; add repeats later
+      # only for all cells at once (a separate run cannot be merged into a cell's table).
+      second: {repeats: 2, setups: [single_orchestrator, single_self_consistency]}
