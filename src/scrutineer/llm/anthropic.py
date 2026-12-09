@@ -54,6 +54,10 @@ def to_api_messages(messages: list[Message]) -> list[dict[str, Any]]:
                 block["is_error"] = True
             pending.append(block)
             continue
+        if isinstance(m, UserMessage) and pending:  # text right after tool results joins that same user turn
+            pending.append({"type": "text", "text": m.content})
+            flush()
+            continue
         flush()
         if isinstance(m, UserMessage):
             out.append({"role": "user", "content": m.content})

@@ -5,7 +5,7 @@ from scrutineer.agents.loop import run_agent
 from scrutineer.agents.systems import System, SystemConfig
 from fakes import FakeLLM, submit
 
-from scrutineer.llm.base import ToolCall, ToolResult
+from scrutineer.llm.base import ToolCall, ToolResult, UserMessage
 from scrutineer.retrieval.index import RuleIndex
 from scrutineer.verdicts import Verdict
 
@@ -54,16 +54,19 @@ def test_nudge_then_text_fallback_and_format_error() -> None:
     assert run.format_error and run.answer is None
 
 
-def test_step_limit_offers_only_submit(index: RuleIndex) -> None:
+def test_step_limit_keeps_the_tool_list_and_tells_the_model_to_submit(index: RuleIndex) -> None:
     cfg = SystemConfig(name="single", type="single", prompt="single.md", max_steps=1)
     llm = FakeLLM([("", [ToolCall("c1", "search_rules", {"query": "table"})]), ("", [submit()])])
     res = System(cfg, llm, index).answer("Q", "scenario")
-    assert llm.seen_tools[1] == ["submit_answer"] and res.run.stop == "submitted"
+    full = ["search_rules", "get_rule", "follow_refs", "submit_answer"]
+    assert llm.seen_tools == [full, full] and res.run.stop == "submitted"  # same tools: replayed thinking blocks stay valid
+    last_msgs = llm.calls[1][1]
+    assert isinstance(last_msgs[-1], UserMessage) and "submit your final answer now by calling submit_answer" in last_msgs[-1].content
     assert res.run.step_limit_forced and res.run.tool_rounds == 1
 
     llm = FakeLLM([
         ("", [ToolCall("c1", "search_rules", {"query": "table"})]),
-        ("", [ToolCall("c2", "search_rules", {"query": "again"})]),  # ignored: only submit_answer is offered
+        ("", [ToolCall("c2", "search_rules", {"query": "again"})]),  # not executed: the step budget is spent
     ])
     res = System(cfg, llm, index).answer("Q", None)
     assert res.run.stop == "max_steps" and res.run.format_error

@@ -2,7 +2,12 @@
 
 Each step calls the LLM; tool calls are executed and fed back; ``submit_answer`` ends the run. If the model
 stops without submitting, it is asked once to submit; if it runs out of steps, one final step is offered with
-only ``submit_answer`` available (forced tool choice is not supported by current Claude models).
+a notice that the answer must be submitted now (forced tool choice is not supported by current Claude models).
+
+The tool list is the same on every call of a conversation, including that last one. Anthropic binds the thinking blocks it
+replays to the tool list they were created with and answers 400 when it changes (observed on the real API: the old
+"offer only submit_answer on the last step" failed this way and the whole agent was lost), so the last step is enforced by
+the notice, and any other tool call at that point is not executed.
 """
 
 from __future__ import annotations
@@ -75,6 +80,11 @@ class Channel:
     nudge: str
     explain: Callable[[dict[str, Any]], str] | None = None  # why a submission was invalid (told to the model)
 
+    @property
+    def step_limit_notice(self) -> str:
+        return (f"You have used all the tool steps you were given. Do not call any other tool: submit your final answer "
+                f"now by calling {self.spec.name}.")
+
 
 ANSWER_CHANNEL = Channel(SUBMIT_ANSWER, parse_answer, answer_from_text,
                          "Please submit your final answer now by calling submit_answer.")
@@ -102,9 +112,10 @@ def run_agent(
     while True:
         step_no += 1
         last_chance = step_no > max_steps
-        specs = [channel.spec] if last_chance else [*base_specs, channel.spec]
+        specs = [*base_specs, channel.spec]  # never changes within a conversation (see the module docstring)
         if last_chance and base_specs:
             run.step_limit_forced = True
+            run.messages.append(UserMessage(channel.step_limit_notice))
         try:
             resp = llm.complete(system, run.messages, specs)
         except LLMError as e:
