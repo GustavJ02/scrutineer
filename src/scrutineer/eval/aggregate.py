@@ -78,10 +78,10 @@ def _orchestrator_metrics(recs: list[Record]) -> dict[str, float | None]:
         "routing_truncated_rate": _rate(got, lambda r: bool(r["routing_truncated"])),
         "specialist_failure_rate": (sum(r["n_specialists_failed"] for r in got) / n_spec) if n_spec else None,
         # Routing precision: of the specialists that answered, the share that found no relevant rules in their part.
-        "specialist_no_relevant_rate": (sum(r["n_specialists_no_relevant"] or 0 for r in got) / n_answered)
+        "specialist_no_relevant_rate": (sum(r.get("n_specialists_no_relevant") or 0 for r in got) / n_answered)
         if (n_answered := sum(r["n_parts"] - r["n_specialists_failed"] for r in got)) else None,
         "no_relevant_for_all_rate": _rate([r for r in got if r["n_parts"] - r["n_specialists_failed"] > 0],
-                                          lambda r: (r["n_specialists_no_relevant"] or 0) == r["n_parts"] - r["n_specialists_failed"]),
+                                          lambda r: (r.get("n_specialists_no_relevant") or 0) == r["n_parts"] - r["n_specialists_failed"]),
         # Of the rules each specialist cited, the share in its own part (specialists that cite something; pooled over
         # specialists, not questions). Low = specialists lean on other parts' rules: needless or wrong routing.
         "specialist_own_part_share": _mean([x for r in got for x in (r.get("own_part_shares") or [])]),
