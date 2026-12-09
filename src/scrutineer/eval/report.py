@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import ROOT
-from .aggregate import summarise
+from .aggregate import VERDICT_CLASSES, summarise
 
 SETUP_ORDER = ["closed_book", "single", "single_verifier", "single_orchestrator", "single_high_effort", "single_self_consistency"]
 COMPUTE_CONTROLS = {"single_high_effort", "single_self_consistency"}  # compute-matched baselines, not the setups under study
@@ -141,14 +141,13 @@ def fmt(mean: float | None, std: float | None, kind: str = "frac", latex: bool =
 
 MAIN_COLUMNS: list[tuple[str, str, str]] = [  # (header, metric key | special, format)
     ("Verdict acc.", "verdict_accuracy", "frac"),
+    ("Balanced acc.", "balanced_accuracy", "frac"),
     ("Acc. excl. fmt. err.", "verdict_accuracy_excl_failed", "frac"),
     ("Tier-1 EM", "tier1_exact_match", "frac"),
     ("Strict P", "strict_precision", "frac"),
     ("Strict R", "strict_recall", "frac"),
     ("Lenient P", "lenient_precision", "frac"),
     ("Lenient R", "lenient_recall", "frac"),
-    ("NS recall", "not_specified_recall", "frac"),
-    ("Over-abstain", "abstention_rate_on_definite", "pct"),
     ("Format err.", "format_error_rate", "pct"),
     ("Invalid submit", "invalid_submit_rate", "pct"),
     ("Tokens / q", "tokens", "int"),
@@ -210,6 +209,22 @@ def main_table(runs: list[RunData], latex: bool = False) -> str:
            "rule-ID precision/recall (strict and lenient), format-error and invalid-submit rates, tokens per question "
            "(input + output, including thinking) and latency. Mean $\\pm$ standard deviation over repeats.")
     return _table(runs, [h for h, _, _ in MAIN_COLUMNS], cells, latex, cap, "tab:main")
+
+
+def verdict_recall_table(runs: list[RunData], latex: bool = False) -> str:
+    """Per-verdict recall over tiers 2-4 (a failure counts as wrong): how each setup does on each kind of gold verdict, with the
+    number of questions per kind, the balanced accuracy (their mean) and how often it said not_specified when the rules decide."""
+    headers = ["n allowed", "n not_allowed", "n not_specified", "Recall allowed", "Recall not_allowed", "Recall not_specified",
+               "Balanced acc.", "Over-abstain"]
+    cells = []
+    for r in runs:
+        n = [str(len({rec["id"] for rec in r.records if rec["tier"] >= 2 and rec.get("verdict_gold") == c})) for c in VERDICT_CLASSES]
+        cells.append(n + [fmt(*_cell(r, f"recall_{c}"), "frac", latex) for c in VERDICT_CLASSES]
+                     + [fmt(*_cell(r, "balanced_accuracy"), "frac", latex), fmt(*_cell(r, "abstention_rate_on_definite"), "pct", latex)])
+    cap = ("Test split. Recall per gold verdict over tiers 2--4 (format errors count as wrong), the balanced accuracy (the mean of the "
+           "per-verdict recalls, so a small class counts as much as a large one) and the over-abstention rate (how often not\\_specified "
+           "was answered where the rules decide the question).")
+    return _table(runs, headers, cells, latex, cap, "tab:verdictrecall")
 
 
 def tier_table(runs: list[RunData], latex: bool = False) -> str:
@@ -318,6 +333,7 @@ def build_report(runs: list[RunData], out: Path, figures: bool = True) -> dict[s
     files = {
         "main_table.md": main_table(test), "main_table.tex": main_table(test, latex=True),
         "tier_table.md": tier_table(test), "tier_table.tex": tier_table(test, latex=True),
+        "verdict_recall.md": verdict_recall_table(test), "verdict_recall.tex": verdict_recall_table(test, latex=True),
         "dev_vs_test.md": dev_vs_test_table(runs), "dev_vs_test.tex": dev_vs_test_table(runs, latex=True),
     }
     written = {}

@@ -288,7 +288,31 @@ def test_not_specified_recall_and_over_abstention_are_separate_per_gold_class() 
             rec("allowed", "not_specified"), rec("not_allowed", "not_allowed"), rec("allowed", "allowed"), rec("not_allowed", "allowed"),
             replace(base, tier=1, verdict_gold="not_applicable", verdict_pred="not_applicable").to_dict()]  # tier 1 is in neither
     m = metrics_for(recs)
-    assert m["not_specified_recall"] == 1 / 3  # a failed answer does not count as saying it
+    assert m["recall_not_specified"] == 1 / 3  # a failed answer does not count as saying it
     assert m["abstention_rate_on_definite"] == 1 / 4  # one of the four definite-gold questions got not_specified
-    assert metrics_for([rec("allowed", "allowed")])["not_specified_recall"] is None  # no such question: undefined, not 0
+    assert metrics_for([rec("allowed", "allowed")])["recall_not_specified"] is None  # no such question: undefined, not 0
     assert metrics_for([rec("not_specified", "not_specified")])["abstention_rate_on_definite"] is None
+
+
+def test_balanced_accuracy_is_the_mean_of_the_per_verdict_recalls() -> None:
+    from dataclasses import replace
+
+    from scrutineer.eval.aggregate import metrics_for
+    from scrutineer.eval.metrics import Score
+
+    base = Score(id="x", tier=2, repeat=1, failed=False, format_error=False, api_error=False, stop="submitted", step_limit_forced=False,
+                 verdict_pred="allowed", verdict_gold="allowed", verdict_correct=True, cited=[], has_citation=False, n_hallucinated_ids=0)
+
+    def rec(gold: str, pred: str | None, **kw: object) -> dict:  # type: ignore[type-arg]
+        return replace(base, verdict_gold=gold, verdict_pred=pred, verdict_correct=(gold == pred), **kw).to_dict()  # type: ignore[arg-type]
+
+    # allowed 4/4, not_allowed 1/2, not_specified 0/2 (one of them a failed answer): accuracy 5/8, balanced (1 + .5 + 0) / 3
+    recs = [rec("allowed", "allowed")] * 4 + [rec("not_allowed", "not_allowed"), rec("not_allowed", "allowed"),
+                                              rec("not_specified", "allowed"), rec("not_specified", None, failed=True)]
+    m = metrics_for(recs)
+    assert m["verdict_accuracy"] == 5 / 8 and m["balanced_accuracy"] == pytest.approx(0.5)
+    assert (m["recall_allowed"], m["recall_not_allowed"], m["recall_not_specified"]) == (1.0, 0.5, 0.0)
+    # a class with no question is left out of the mean, not counted as 0
+    only_two = metrics_for([rec("allowed", "allowed"), rec("not_allowed", "allowed")])
+    assert only_two["recall_not_specified"] is None and only_two["balanced_accuracy"] == pytest.approx(0.5)
+    assert metrics_for([replace(base, tier=1, verdict_gold="not_applicable", verdict_pred="not_applicable").to_dict()])["balanced_accuracy"] is None

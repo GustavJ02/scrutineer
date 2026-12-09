@@ -140,9 +140,9 @@ git: **back it up** (for example `tar czf runs-$(date +%F).tgz runs/` to somewhe
 
 ## Report
 `python scripts/report.py runs/<run> ... [--latest]` writes to `report/` (gitignored: the failure export contains model
-answers): `main_table.{md,tex}` (test split only; verdict accuracy with and without format errors, tier-1 exact match, rule-ID precision and
+answers): `main_table.{md,tex}` (test split only; verdict accuracy and balanced accuracy (the mean of the per-verdict recalls, tiers 2-4), verdict accuracy without format errors, tier-1 exact match, rule-ID precision and
 recall strict and lenient, format-error and invalid-submit rates, tokens per question, latency; mean ± std over repeats),
-`tier_table.{md,tex}`, `dev_vs_test.{md,tex}` (both splits side by side), `accuracy_vs_tokens.{png,pdf}` (one panel per model; colour marks the role, setups under study versus
+`tier_table.{md,tex}`, `verdict_recall.{md,tex}` (recall per gold verdict, the number of questions per verdict, balanced accuracy and over-abstention), `dev_vs_test.{md,tex}` (both splits side by side), `accuracy_vs_tokens.{png,pdf}` (one panel per model; colour marks the role, setups under study versus
 compute-matched baselines, and marker shape plus a direct label mark the setup) and `failures.csv`: every wrong answer with
 question, gold, answer, standalone versus trajectory recall, the verifier / orchestrator / self-consistency log where
 relevant (both splits, with a `split` column), and an empty `failure_category` column to annotate by hand. Needs `pip install -e ".[report]"` (matplotlib).

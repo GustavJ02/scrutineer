@@ -3,7 +3,7 @@
 
     python scripts/report.py runs/<run> [runs/<run> ...] [--latest] [--out report]
 
-Outputs in ``report/`` (gitignored: the failure export contains model answers): main_table.{md,tex}, tier_table.{md,tex} and
+Outputs in ``report/`` (gitignored: the failure export contains model answers): main_table.{md,tex}, tier_table.{md,tex}, verdict_recall.{md,tex} and
 accuracy_vs_tokens.{png,pdf} on the TEST split only, dev_vs_test.{md,tex} (dev = seed questions), failures.csv (every wrong
 answer of both splits, with an empty ``failure_category`` column to annotate).
 Two runs of one (model, setup) cell are an error unless --latest picks the newest.

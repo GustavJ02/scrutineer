@@ -129,3 +129,26 @@ def test_build_report_writes_every_artifact(tmp_path: Path) -> None:
     rows = list(csv.DictReader((out / "failures.csv").open()))
     assert {r["model"] for r in rows} == {"m", "m2"} and all(r["failure_category"] == "" for r in rows)
     assert (out / "accuracy_vs_tokens.png").read_bytes()[:4] == b"\x89PNG"
+
+
+def test_main_table_has_balanced_accuracy_and_the_per_verdict_recall_table(tmp_path: Path) -> None:
+    from scrutineer.eval.report import verdict_recall_table
+
+    records = ([rec(id=f"a{i}", verdict_gold="allowed", verdict_pred="allowed") for i in range(4)]
+               + [rec(id="n1", verdict_gold="not_allowed", verdict_pred="not_allowed"),
+                  rec(id="n2", verdict_gold="not_allowed", verdict_pred="allowed", verdict_correct=False),
+                  rec(id="s1", verdict_gold="not_specified", verdict_pred="not_specified"),
+                  rec(id="s2", verdict_gold="not_specified", verdict_pred="allowed", verdict_correct=False),
+                  rec(id="d1", verdict_gold="allowed", verdict_pred="not_specified", verdict_correct=False)])
+    run = load_run(make_run(tmp_path, "20261201T000000Z", "m", "single", records))
+    md = main_table([run])
+    header = md.splitlines()[0].split("|")
+    assert header[3].strip() == "Verdict acc." and header[4].strip() == "Balanced acc."  # next to each other
+    # accuracy 6/9 over the nine questions; recalls: allowed 4/5, not_allowed 1/2, not_specified 1/2 -> mean 0.6
+    row = [c.strip() for c in md.splitlines()[2].split("|")]
+    assert row[3].startswith("0.667") and row[4].startswith("0.600")
+    vr = verdict_recall_table([run])
+    assert "| m | single | 5 | 2 | 2 | 0.800 | 0.500 | 0.500 | 0.600 |" in vr  # n per class, three recalls, balanced
+    assert vr.splitlines()[2].rstrip().endswith("| 14.3% |")  # 1 of the 7 definite-gold answers said not_specified
+    tex = verdict_recall_table([run], latex=True)
+    assert r"\begin{tabular}" in tex and r"Recall not\_specified" in tex and r"\label{tab:verdictrecall}" in tex

@@ -112,6 +112,19 @@ def _consistency_metrics(recs: list[Record]) -> dict[str, float | None]:
     }
 
 
+VERDICT_CLASSES = ("allowed", "not_allowed", "not_specified")
+
+
+def _verdict_recalls(judged: list[Record]) -> dict[str, float | None]:
+    out: dict[str, float | None] = {
+        f"recall_{c}": _rate([r for r in judged if r.get("verdict_gold") == c], lambda r: bool(r["verdict_correct"]))
+        for c in VERDICT_CLASSES
+    }
+    present = [v for v in out.values() if v is not None]
+    out["balanced_accuracy"] = sum(present) / len(present) if present else None
+    return out
+
+
 def metrics_for(recs: list[Record]) -> dict[str, float | None]:
     judged = [r for r in recs if r["tier"] >= 2]
     tier1 = [r for r in recs if r["tier"] == 1]
@@ -122,10 +135,12 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "verdict_accuracy": _rate(judged, lambda r: r["verdict_correct"]),  # tiers 2-4, failures count as wrong
         "verdict_accuracy_excl_failed": _rate([r for r in judged if not r["failed"]], lambda r: r["verdict_correct"]),
         "tier1_not_applicable_rate": _rate(tier1, lambda r: r["verdict_correct"]),
-        # The rules sometimes defer a value or procedure to the Event Handbook (outside the corpus); the gold verdict of those
-        # questions is not_specified. Recall: how often a setup says so. Over-abstention: how often it says so when the
-        # rules do decide the question. Failures count as not saying it.
-        "not_specified_recall": _rate([r for r in judged if r.get("verdict_gold") == "not_specified"], lambda r: bool(r["verdict_correct"])),
+        # Per-verdict recall over tiers 2-4 (failures count as wrong) and their mean, the balanced accuracy: it does not let
+        # the large classes hide a failure on a small one (not_specified is only ~10 of ~110 questions). A class with no
+        # question is undefined and left out of the mean. not_specified questions are the Event-Handbook deferrals: its
+        # recall is how often a setup says the rules do not give the answer. Over-abstention: how often it says so when
+        # the rules do decide the question.
+        **_verdict_recalls(judged),
         "abstention_rate_on_definite": _rate([r for r in judged if r.get("verdict_gold") in ("allowed", "not_allowed")],
                                              lambda r: r.get("verdict_pred") == "not_specified"),
         "tier1_exact_match": _rate(tier1, lambda r: bool(r["em"])),
@@ -202,7 +217,8 @@ def summarise(records: list[Record], pricing_verified: bool) -> dict[str, Any]:
 
 
 PRIMARY_ROWS = [
-    "verdict_accuracy", "verdict_accuracy_excl_failed", "not_specified_recall", "abstention_rate_on_definite",
+    "verdict_accuracy", "balanced_accuracy", "verdict_accuracy_excl_failed", "recall_allowed", "recall_not_allowed",
+    "recall_not_specified", "abstention_rate_on_definite",
     "format_error_rate", "api_error_rate",
     "step_limit_forced_rate", "invalid_submit_rate", "invalid_submits_per_q", "citation_rate", "strict_precision", "strict_recall", "lenient_precision",
     "lenient_recall", "hallucinated_id_rate", "static_recall@5", "static_recall@10", "static_recall@20",
