@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,19 @@ def _fts_query(query: str) -> str | None:
     return " OR ".join(f'"{t}"' for t in dict.fromkeys(toks)) or None
 
 
+FINGERPRINT_KEYS = ("pdf_sha256", "rulebook_version", "embeddings_sha256", "embedding_settings", "embedding_versions",
+                    "table_overrides_sha256")
+
+
+def fingerprint_of(meta: Mapping[str, str]) -> str:
+    """Hash of everything that determines retrieval results, from the DB's meta table."""
+    return hashlib.sha256(json.dumps({k: meta.get(k) for k in FINGERPRINT_KEYS}, sort_keys=True).encode()).hexdigest()
+
+
+def meta_of(con: sqlite3.Connection) -> dict[str, str]:
+    return dict(con.execute("SELECT key, value FROM meta").fetchall())
+
+
 def recall_from_ranking(top: list[str], gold: list[str], ks: tuple[int, ...] = (5, 10, 20)) -> dict[int, float]:
     """Recall@k of a stored ranking against gold ids. Stored rankings let a run be rescored when the gold changes."""
     return {k: len(set(top[:k]) & set(gold)) / len(gold) for k in ks} if gold else {}
@@ -90,9 +104,7 @@ class RuleIndex:
 
     def fingerprint(self) -> str:
         """Hash of everything that determines retrieval results (goes into the run's config hash)."""
-        keys = ("pdf_sha256", "rulebook_version", "embeddings_sha256", "embedding_settings", "embedding_versions",
-                "table_overrides_sha256")
-        return hashlib.sha256(json.dumps({k: self.meta.get(k) for k in keys}, sort_keys=True).encode()).hexdigest()
+        return fingerprint_of(self.meta)
 
     def search(self, query: str, k: int | None = None, part: str | None = None, mode: str = "hybrid") -> list[Hit]:
         """Hybrid search; ``part`` (e.g. \"T\") restricts the results to rules of that rulebook part. ``mode="bm25"``

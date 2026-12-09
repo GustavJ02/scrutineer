@@ -4,7 +4,7 @@
     python scripts/freeze_prompts.py            # render every prompt and tool schema, write configs/prompt_freeze.json
     python scripts/freeze_prompts.py --check    # compare the current prompts with the freeze; exit 1 and list what changed
 
-Records the current git commit and a hash of every rendered prompt (and of the whole set). Refuses to freeze while any file
+Records the current git commit, a hash of every rendered prompt (and of the whole set) and the index fingerprint. Refuses to freeze while any file
 that decides a prompt has uncommitted changes (the recorded commit would not contain what was frozen), unless --allow-dirty.
 Commit configs/prompt_freeze.json afterwards. From then on the runner refuses to run test-split questions when the prompts differ
 (override: run_experiment.py --allow-unfrozen, which is logged). Refreezing is a deliberate act: do it only before test runs
@@ -38,7 +38,7 @@ def main() -> int:
         return 1
     doc = write_freeze(rules, a.out)
     print(f"froze {len(doc['prompts'])} prompts and {len(doc['tools'])} tool schemas at commit {doc['commit']}\n"
-          f"frozen_hash {doc['frozen_hash']}\nwritten to {a.out}; commit it.")
+          f"frozen_hash {doc['frozen_hash']}\nindex fingerprint {doc['index_fingerprint']}\nwritten to {a.out}; commit it.")
     return 0
 
 

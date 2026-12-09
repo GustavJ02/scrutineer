@@ -13,6 +13,10 @@ What is hashed, in two layers:
     changes it, whichever setup a run uses;
   * the run's own prompts: what this particular run would send, checked against the frozen hash of the same prompt. This also
     catches an experiment that overrides something prompt-relevant (for example ``max_parts``, which is in the router prompt).
+
+The freeze also records the **index fingerprint** (the rulebook PDF, the embeddings, the retrieval settings and the table
+overrides that the index was built from). Rebuilding the index after the freeze (new table overrides, a new embedding model)
+changes what retrieval returns, so a test run on a different index is refused in the same way and overridden by the same flag.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from .agents.routing import PART_ORDER, SUBMIT_ROUTING
 from .agents.systems import System, SystemConfig, load_prompt, parts_overview
 from .config import CONFIGS, ROOT, load_named
 from .llm.base import ToolSpec
+from .retrieval.index import FINGERPRINT_KEYS, fingerprint_of, meta_of
 from .retrieval.tools import TOOLS, RuleTools
 
 FREEZE_PATH = CONFIGS / "prompt_freeze.json"
@@ -125,6 +130,10 @@ class FreezeStatus:
     frozen_commit: str | None = None
     global_changed: list[str] = field(default_factory=list)  # keys (prompts / tools) whose hash differs from the frozen one
     used_changed: list[str] = field(default_factory=list)  # prompts this run sends that differ from, or are missing in, the frozen set
+    index_changed: bool = False  # the index fingerprint differs from the one recorded at freeze time
+    frozen_index: str | None = None
+    current_index: str = ""
+    index_keys_changed: list[str] = field(default_factory=list)  # which parts of the fingerprint differ (when the freeze recorded them)
 
     def explain(self) -> str:
         if not self.frozen:
@@ -134,7 +143,16 @@ class FreezeStatus:
             parts.append(f"changed since the freeze: {', '.join(self.global_changed)}")
         if self.used_changed:
             parts.append(f"this run's prompts differ from the frozen ones: {', '.join(self.used_changed)}")
+        if self.index_changed:
+            what = f" ({', '.join(self.index_keys_changed)})" if self.index_keys_changed else ""
+            parts.append(f"the index was rebuilt or changed since the freeze{what}")
         return "; ".join(parts) or "matches the freeze"
+
+
+def index_meta(source: Any) -> dict[str, str]:
+    """The index's meta table: from a RuleIndex (already loaded) or straight from the DB connection."""
+    meta = getattr(source, "meta", None)
+    return dict(meta) if meta is not None else meta_of(source.con)
 
 
 def load_freeze(path: Path = FREEZE_PATH) -> dict[str, Any] | None:
@@ -145,8 +163,10 @@ def check(system: System | None, source: Any, path: Path = FREEZE_PATH) -> Freez
     """Compare the current prompts (and this system's own) with the frozen ones."""
     frozen = load_freeze(path)
     current = compute(source)
+    meta = index_meta(source)
+    current_index = fingerprint_of(meta)
     if frozen is None:
-        return FreezeStatus(False, False, None, current["frozen_hash"])
+        return FreezeStatus(False, False, None, current["frozen_hash"], current_index=current_index)
     changed = [f"{layer}:{k}" for layer in ("prompts", "tools") for k in sorted(set(frozen[layer]) | set(current[layer]))
                if frozen[layer].get(k) != current[layer].get(k)]
     used_changed = []
@@ -154,8 +174,13 @@ def check(system: System | None, source: Any, path: Path = FREEZE_PATH) -> Freez
         for k, text in used_prompts(system).items():
             if frozen["prompts"].get(k) != sha(text):
                 used_changed.append(k)
-    return FreezeStatus(True, current["frozen_hash"] == frozen["frozen_hash"] and not changed and not used_changed, frozen["frozen_hash"],
-                        current["frozen_hash"], frozen.get("commit"), changed, used_changed)
+    frozen_index = frozen.get("index_fingerprint")  # a freeze from before this check has none: it cannot vouch for the index
+    index_changed = frozen_index != current_index
+    recorded = frozen.get("index_meta") or {}
+    index_keys = [k for k in FINGERPRINT_KEYS if recorded.get(k) != meta.get(k)] if index_changed and recorded else []
+    ok = current["frozen_hash"] == frozen["frozen_hash"] and not changed and not used_changed and not index_changed
+    return FreezeStatus(True, ok, frozen["frozen_hash"], current["frozen_hash"], frozen.get("commit"), changed, used_changed,
+                        index_changed, frozen_index, current_index, index_keys)
 
 
 def git_commit() -> str | None:
@@ -171,9 +196,12 @@ def dirty_sources() -> list[str]:
 def write_freeze(source: Any, path: Path = FREEZE_PATH, *, commit: str | None = None) -> dict[str, Any]:
     import datetime
 
+    meta = index_meta(source)
     doc = {"frozen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "commit": commit or git_commit(),
-           **compute(source), "note": ("Hash of every rendered prompt and tool schema. The runner refuses to run test-split questions "
-                                         "when the prompts it would send differ from these (override: --allow-unfrozen, logged).")}
+           **compute(source), "index_fingerprint": fingerprint_of(meta), "index_meta": {k: meta.get(k) for k in FINGERPRINT_KEYS},
+           "note": ("Hash of every rendered prompt and tool schema, and the index fingerprint. The runner refuses to run "
+                                         "test-split questions when the prompts it would send, or the index it would use, differ from these "
+                                         "(override: --allow-unfrozen, logged).")}
     path.write_text(json.dumps(doc, indent=2) + "\n")
     return doc
 

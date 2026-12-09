@@ -123,3 +123,58 @@ def test_the_dev_split_does_not_need_the_freeze(index: RuleIndex, tmp_path: Path
     assert out is not None
     pf = json.loads((out / "config.resolved.json").read_text())["prompt_freeze"]
     assert not pf["required"] and not pf["ok"] and not pf["override_used"]  # not frozen, not needed, not an override
+
+
+# -- the index fingerprint ----------------------------------------------------------------------------------------------
+def test_the_freeze_records_the_index_fingerprint_and_reads_it_the_same_from_the_db_alone(index: RuleIndex, tmp_path: Path) -> None:
+    path = tmp_path / "freeze.json"
+    doc = write_freeze(index, path, commit="x")
+    assert doc["index_fingerprint"] == index.fingerprint() and set(doc["index_meta"]) == set(fz.FINGERPRINT_KEYS)
+    from_db = fz._Rules(index.con)  # what scripts/freeze_prompts.py and --dry-run use (no embeddings loaded)
+    assert fz.fingerprint_of(fz.index_meta(from_db)) == index.fingerprint()
+    assert check(None, from_db, path).ok and check(system(index), index, path).ok
+
+
+def test_a_rebuilt_index_is_detected_and_named(index: RuleIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "freeze.json"
+    write_freeze(index, path, commit="x")
+    monkeypatch.setitem(index.meta, "table_overrides_sha256", "a-different-override-file")  # e.g. the table overrides were applied
+    s = check(system(index), index, path)
+    assert not s.ok and s.index_changed and s.index_keys_changed == ["table_overrides_sha256"]
+    assert not s.global_changed and not s.used_changed  # the prompts are untouched: it is the index alone
+    assert "index was rebuilt or changed since the freeze (table_overrides_sha256)" in s.explain()
+    assert s.frozen_index != s.current_index
+
+
+def test_a_freeze_without_a_fingerprint_cannot_vouch_for_the_index(index: RuleIndex, tmp_path: Path) -> None:
+    path = tmp_path / "freeze.json"
+    doc = write_freeze(index, path, commit="x")
+    for k in ("index_fingerprint", "index_meta"):
+        del doc[k]
+    path.write_text(json.dumps(doc))
+    s = check(system(index), index, path)
+    assert not s.ok and s.index_changed and s.frozen_index is None
+
+
+def test_the_runner_refuses_test_split_questions_on_a_different_index(index: RuleIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                       capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "freeze.json"
+    write_freeze(index, path, commit="x")
+    monkeypatch.setitem(index.meta, "embeddings_sha256", "rebuilt-embeddings")
+    exp = experiment(tmp_path, "newindex")
+    with pytest.raises(PromptsNotFrozen, match=r"index was rebuilt or changed since the freeze \(embeddings_sha256\)"):
+        run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM([("", [submit()])]), index=index, freeze_file=path)
+    out = run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM([("", [submit()])]), index=index, freeze_file=path, allow_unfrozen=True)
+    assert out is not None and "UNFROZEN" in capsys.readouterr().out
+    pf = json.loads((out / "config.resolved.json").read_text())["prompt_freeze"]
+    assert pf["override_used"] and pf["index_changed"] and pf["index_keys_changed"] == ["embeddings_sha256"] and not pf["global_changed"]
+    assert pf["frozen_index"] != pf["current_index"] == json.loads((out / "config.resolved.json").read_text())["index_fingerprint"]
+
+
+def test_dev_runs_do_not_need_the_index_to_match(index: RuleIndex, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "freeze.json"
+    write_freeze(index, path, commit="x")
+    monkeypatch.setitem(index.meta, "embeddings_sha256", "rebuilt-embeddings")
+    out = run_experiment(experiment(tmp_path, "devindex", qfile="seed.jsonl"), out_root=tmp_path / "runs", llm=FakeLLM([("", [submit()])]),
+                         index=index, freeze_file=path)
+    assert out is not None and not json.loads((out / "config.resolved.json").read_text())["prompt_freeze"]["override_used"]
