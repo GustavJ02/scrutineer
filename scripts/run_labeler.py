@@ -9,6 +9,11 @@ reply is validated with the same parser as the import (ids, verdicts, enums); va
     python scripts/prepare_labeler.py            # once: reserve your sample and build data/labeler/
     python scripts/run_labeler.py [--ids t2-01,t2-02] [--concurrency 3]
 
+Billing: by default Claude Code uses your claude.ai account (the Fable model needs usage credits there). With
+``--api-key`` the key in ``.env`` (ANTHROPIC_API_KEY, never printed) is put in the environment of the ``claude``
+process, so the run is billed to that API key; ``--max-budget-usd`` caps the spend per question either way. The agent
+cannot read ``.env`` or the environment: its sandbox only allows the lookup commands.
+
 ``--model`` exists only to test the plumbing with a cheap model; it requires an explicit ``--out`` so that such a run
 can never be written into ``data/labels_fable.jsonl`` (the file name says whose labels they are).
 """
@@ -17,12 +22,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from scrutineer.env import load_dotenv
 from scrutineer.eval.benchmark import load_questions
 from scrutineer.eval.fable import parse_fable_jsonl
 
@@ -43,9 +50,9 @@ def extract_result(stdout: str) -> dict[str, Any]:
     raise ValueError("no JSON document in the output")
 
 
-def run_one(qid: str, model: str | None, max_turns: int, timeout: int) -> dict[str, Any]:
+def run_one(qid: str, model: str | None, max_turns: int, timeout: int, budget: float) -> dict[str, Any]:
     cmd = ["claude", "-p", "--agent", "rule-labeler", "--permission-mode", "dontAsk", "--max-turns", str(max_turns),
-           "--output-format", "json"] + (["--model", model] if model else [])
+           "--max-budget-usd", str(budget), "--output-format", "json"] + (["--model", model] if model else [])
     t0 = time.time()
     try:
         proc = subprocess.run(cmd, input=PROMPT.format(qid=qid), capture_output=True, text=True, timeout=timeout, cwd=ROOT)
@@ -61,10 +68,17 @@ def main() -> None:
     ap.add_argument("--concurrency", type=int, default=3)
     ap.add_argument("--max-turns", type=int, default=80)
     ap.add_argument("--timeout", type=int, default=1500, help="seconds per question")
+    ap.add_argument("--api-key", action="store_true", help="bill the ANTHROPIC_API_KEY from .env instead of the account")
+    ap.add_argument("--max-budget-usd", type=float, default=3.0, help="spend cap per question")
     ap.add_argument("--model", help="override the agent's model (plumbing tests only; needs --out)")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--questions", type=Path, default=ROOT / "benchmark" / "questions" / "seed.jsonl")
     a = ap.parse_args()
+    if a.api_key:
+        load_dotenv(ROOT / ".env")
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise SystemExit("--api-key: ANTHROPIC_API_KEY is not set in .env or the environment")
+    print("billing:", "ANTHROPIC_API_KEY (from .env)" if a.api_key else "the claude.ai account", flush=True)
     out = a.out or ROOT / "data" / "labels_fable.jsonl"
     if a.model and not a.out:
         raise SystemExit("--model needs an explicit --out: labels from another model must not land in labels_fable.jsonl")
@@ -80,7 +94,7 @@ def main() -> None:
     stamp = time.strftime("%Y%m%dT%H%M%S")
     results: dict[str, Any] = {}
     with ThreadPoolExecutor(max_workers=max(1, a.concurrency)) as pool:
-        for r in pool.map(lambda i: run_one(i, a.model, a.max_turns, a.timeout), ids):
+        for r in pool.map(lambda i: run_one(i, a.model, a.max_turns, a.timeout, a.max_budget_usd), ids):
             results[r["id"]] = r
             (runs_dir / f"{stamp}_{r['id']}.json").write_text(json.dumps(r, indent=2))
     labels: dict[str, str] = {}

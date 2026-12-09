@@ -51,7 +51,7 @@ label.
 
 ```bash
 python scripts/prepare_labeler.py   # reserves a random sample (stratified by tier) for YOUR blind labelling and builds data/labeler/
-python scripts/run_labeler.py       # one headless `claude -p --agent rule-labeler` per remaining question -> data/labels_fable.jsonl
+python scripts/run_labeler.py --api-key  # one headless `claude -p --agent rule-labeler` per remaining question -> data/labels_fable.jsonl
 python scripts/import_fable_labels.py   # stores a separate labels entry `by: "fable"` (categories only)
 python scripts/labeling_triage.py   # data/labeling_triage.md: classes A-D with the agent's evidence quotes
 python scripts/agreement.py         # pairwise agreement: claude_draft, gustav, fable
@@ -72,9 +72,11 @@ python scripts/agreement.py         # pairwise agreement: claude_draft, gustav, 
 - **Triage classes** (first match wins: D, C, B, A): D the agent recommends fixing or dropping the question; C it
   disagrees with the draft; B it agrees but is not highly confident, flags a problem, cites different rule ids or has
   unverifiable quotes; A everything else.
-- **Cost and access.** `model: fable` needs usage credits on the account; without them every call fails with an
-  explicit message and nothing is written. `run_labeler.py --model` only exists to test the plumbing with a cheap model
-  and refuses to write into `labels_fable.jsonl`.
+- **Cost and access.** `model: fable` needs usage credits on a claude.ai account; without them every call fails with an
+  explicit message and nothing is written. `run_labeler.py --api-key` instead bills the `ANTHROPIC_API_KEY` from `.env`
+  (the key is never printed, and the agent's sandbox cannot read `.env` or the environment), and `--max-budget-usd`
+  caps the spend per question (default $3). A first run on ten questions cost about $1.50 in total. `--model` only
+  exists to test the plumbing with a cheap model and refuses to write into `labels_fable.jsonl`.
 
 ## Scope
 The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
