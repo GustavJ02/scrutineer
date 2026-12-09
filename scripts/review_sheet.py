@@ -14,7 +14,7 @@ import sqlite3
 from pathlib import Path
 
 from scrutineer.eval.benchmark import load_questions
-from scrutineer.eval.labels import SCENARIO_CHECK, render_blind_sheet
+from scrutineer.eval.labels import SCENARIO_CHECK, make_search_hits, render_blind_sheet
 from scrutineer.verdicts import prompt_block
 from scrutineer.rulebook.store import changed_versions
 
@@ -51,6 +51,8 @@ def main() -> None:
     ap.add_argument("file", type=Path)
     ap.add_argument("--db", type=Path, default=ROOT / "data" / "rulebook.db")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--only", help="comma-separated question ids: include only these")
+    ap.add_argument("--exclude", help="comma-separated question ids to leave out")
     ap.add_argument("--blind", action="store_true",
                     help="hide draft verdict/answer/gold ids; add empty fields for your own labels")
     ap.add_argument("--extra-hits", type=int, default=4,
@@ -58,6 +60,11 @@ def main() -> None:
                     "draft gold set cannot be read off the sheet (0 = only gold rules and their cross-references)")
     a = ap.parse_args()
     con = sqlite3.connect(a.db)
+    questions = load_questions([a.file])
+    if a.only:
+        questions = [q for q in questions if q.id in a.only.split(",")]
+    if a.exclude:
+        questions = [q for q in questions if q.id not in a.exclude.split(",")]
     if a.blind:
         dest = a.out or ROOT / "data" / f"review_{a.file.stem}_blind.md"
         hits = None
@@ -69,14 +76,9 @@ def main() -> None:
             from scrutineer.retrieval.settings import RetrievalSettings
 
             settings = RetrievalSettings(**yaml.safe_load((ROOT / "configs" / "retrieval" / "default.yaml").read_text()))
-            index = RuleIndex(a.db, E5Embedder(settings), settings)
+            hits = make_search_hits(RuleIndex(a.db, E5Embedder(settings), settings), a.extra_hits)
 
-            def hits(q):  # type: ignore[no-redef]
-                gold = set(q.gold_rule_ids)
-                found = [h.id for h in index.search(q.question + (" " + q.scenario if q.scenario else ""), 10)]
-                return [r for r in found if r not in gold][: a.extra_hits]
-
-        dest.write_text(render_blind_sheet(load_questions([a.file]), con, hits))
+        dest.write_text(render_blind_sheet(questions, con, hits))
         print(f"wrote {dest}")
         return
     out = [f"# Review sheet: {a.file.name}", "",
@@ -84,7 +86,7 @@ def main() -> None:
            "`status: verified` in the JSONL.", ""]
     out += ["## Verdict definitions (shared with the prompts)", "", prompt_block(), ""]
     out += interpretation_section(con)
-    for q in load_questions([a.file]):
+    for q in questions:
         out += [f"## {q.id} (tier {q.tier}, {q.source}, {q.status}) - [ ] verified", "",
                 f"**Question:** {q.question}", ""]
         if q.scenario:

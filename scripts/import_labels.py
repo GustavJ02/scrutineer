@@ -14,7 +14,7 @@ import argparse
 from pathlib import Path
 
 from scrutineer.eval.benchmark import load_questions
-from scrutineer.eval.labels import add_labels, agreement, parse_sheet, render_agreement
+from scrutineer.eval.labels import add_labels, agreement, pairwise_agreement, parse_sheet, render_agreement, render_pairwise
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,6 +49,10 @@ def main() -> None:
                 ]
     print()
     print(render_agreement(agreement(qs, a.by)))
+    whos = ["claude_draft", *sorted({lab.by for q in qs for lab in q.labels})]
+    if len(whos) > 2:  # three or more annotators: also compare them pairwise
+        print()
+        print(render_pairwise(pairwise_agreement(qs, whos)))
 
 
 if __name__ == "__main__":

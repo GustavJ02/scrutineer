@@ -34,6 +34,11 @@ class Label(BaseModel):
     # scenario, otherwise the missing fact; null when not answered. A scenario with a missing fact must be fixed
     # or dropped.
     missing_fact: str | None = None
+    # Triage fields from the labeler agent. Only categories are stored here: its evidence quotes and flag details
+    # quote the rulebook and stay in data/labels_fable.jsonl, never in this committed file.
+    confidence: Literal["high", "medium", "low"] | None = None
+    flags: list[str] | None = None  # flag types: missing_fact | two_readings | vehicle_class | figure_or_table | other
+    recommendation: Literal["keep", "fix", "drop"] | None = None
 
 
 class Question(BaseModel):

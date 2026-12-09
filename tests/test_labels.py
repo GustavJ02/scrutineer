@@ -181,3 +181,14 @@ def test_missing_fact_is_parsed_stored_and_reported(tmp_path: Path) -> None:
     text = render_agreement(a)
     assert "Scenario completeness: 3 checked, 2 flagged" in text and "- q3: missing Which coolant is used." in text
     assert "q4" not in [p[0] for p in a.verdict_pairs]  # no verdict given: not part of the verdict agreement
+
+
+def test_question_sheet_for_the_labeler_has_no_hints(index: RuleIndex) -> None:
+    from scrutineer.eval.labels import render_question_sheet
+
+    sheet = render_question_sheet(QS[0], index.con, lambda q: ["EV 1.1.1"])
+    assert "Question q1?" in sheet and "Some scenario." in sheet and "**A 1.1.1**" in sheet and "**EV 1.1.1**" in sheet
+    low = sheet.lower()
+    for hint in ("draft", "gold", "verdict", "claude_draft", "benchmark", "review", "- missing_fact", "Your labels".lower()):
+        assert hint not in low, hint
+    assert "SECRET-ANSWER" not in sheet  # the gold answer is never shown

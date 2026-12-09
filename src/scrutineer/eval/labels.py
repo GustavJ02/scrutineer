@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from ..rulebook.ids import normalize_rule_id
 from ..verdicts import prompt_block
@@ -76,6 +77,34 @@ Edit only the text after each colon. Import with `python scripts/import_labels.p
 """
 
 
+def make_search_hits(index: Any, n: int) -> Callable[[Question], list[str]]:
+    """Top search hits for a question that are not draft gold rules, to mix into a blind sheet."""
+
+    def hits(q: Question) -> list[str]:
+        gold = set(q.gold_rule_ids)
+        found = [h.id for h in index.search(q.question + (" " + q.scenario if q.scenario else ""), 10)]
+        return [r for r in found if r not in gold][:n]
+
+    return hits
+
+
+def render_question_sheet(q: Question, con: sqlite3.Connection, extra_hits: Callable[[Question], list[str]] | None = None) -> str:
+    """One question for the labeler agent: question, scenario and rule text, nothing else. No reviewer instructions
+    (they mention the draft), no label fields. The rules are mixed exactly as in the blind sheet."""
+    pool, others = reading_pool(con, q.gold_rule_ids)
+    if extra_hits:
+        more = {r for r in extra_hits(q) if r not in pool}
+        pool = [r[0] for r in con.execute("SELECT id FROM nodes WHERE kind='rule' ORDER BY ord") if r[0] in set(pool) | more]
+    out = [f"## {q.id} · tier {q.tier}", "", f"**Question:** {q.question}", ""]
+    if q.scenario:
+        out += [f"**Scenario:** {q.scenario}", ""]
+    out += ["### Rule text (a starting point, not the full set)", ""]
+    out += [_rule_block(con, r) for r in pool] or ["(none pre-selected; search the rulebook)", ""]
+    if others:
+        out += [f"_Also cited by these rules (not expanded): {', '.join(others)}_", ""]
+    return "\n".join(out)
+
+
 def render_blind_sheet(
     questions: list[Question],
     con: sqlite3.Connection,
@@ -112,6 +141,9 @@ class ParsedLabel:
     short_answer: str | None
     rule_ids: list[str] | None
     missing_fact: str | None = None  # None: not answered; "none": nothing is missing; else the missing fact
+    confidence: str | None = None  # labeler agent only
+    flags: list[str] | None = None
+    recommendation: str | None = None
     answered: bool = True
 
 
@@ -173,7 +205,8 @@ def add_labels(path: Path, labels: dict[str, ParsedLabel], by: str) -> int:
             lab = labels[q.id]
             q.labels = [x for x in q.labels if x.by != by] + [
                 Label(by=by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids,  # type: ignore[arg-type]
-                      missing_fact=lab.missing_fact)
+                      missing_fact=lab.missing_fact, confidence=lab.confidence, flags=lab.flags,  # type: ignore[arg-type]
+                      recommendation=lab.recommendation)
             ]
             n += 1
     path.write_text("".join(q.model_dump_json() + "\n" for q in qs))
@@ -263,3 +296,80 @@ def render_agreement(a: Agreement) -> str:
         out += [f"- {i}: missing {fact}" for i, fact in a.gaps] or ["none flagged"]
         out += [""]
     return "\n".join(out)
+
+
+# --------------------------------------------------------------------------------------- pairwise agreement
+DRAFT = "claude_draft"
+
+
+@dataclass
+class Annotation:
+    verdict: str | None
+    short_answer: str | None
+    rule_ids: list[str] | None
+    accepted: list[str]  # other accepted short answers (only the draft side has any)
+
+
+def annotation(q: Question, who: str) -> Annotation | None:
+    """What annotator ``who`` said about ``q``: the draft is the gold fields of a ``claude_draft`` question, every
+    other annotator is its ``labels`` entry. None if that annotator did not label the question."""
+    if who == DRAFT:
+        if q.source != DRAFT:
+            return None
+        return Annotation(q.gold_verdict, q.gold_answer if q.tier == 1 else None, list(q.gold_rule_ids), q.accepted_answers)
+    lab = next((x for x in q.labels if x.by == who), None)
+    return None if lab is None else Annotation(lab.verdict, lab.short_answer, lab.rule_ids, [])
+
+
+@dataclass
+class PairResult:
+    a: str
+    b: str
+    n: int = 0  # questions both annotated
+    verdicts: list[tuple[str, str, str]] = field(default_factory=list)  # (id, a's, b's) tiers 2-4
+    tier1: list[tuple[str, bool]] = field(default_factory=list)  # (id, same normalised short answer)
+    ids: list[tuple[str, float, bool]] = field(default_factory=list)  # (id, Jaccard, identical sets)
+
+
+def pairwise_agreement(questions: list[Question], whos: list[str]) -> list[PairResult]:
+    out: list[PairResult] = []
+    for i, a in enumerate(whos):
+        for b in whos[i + 1 :]:
+            r = PairResult(a, b)
+            for q in questions:
+                x, y = annotation(q, a), annotation(q, b)
+                if x is None or y is None:
+                    continue
+                r.n += 1
+                if q.tier >= 2 and x.verdict is not None and y.verdict is not None:
+                    r.verdicts.append((q.id, x.verdict, y.verdict))
+                if q.tier == 1 and x.short_answer and y.short_answer:
+                    r.tier1.append((q.id, exact_match(x.short_answer, y.short_answer, x.accepted + y.accepted)))
+                if x.rule_ids is not None and y.rule_ids is not None:
+                    sx, sy = set(x.rule_ids), set(y.rule_ids)
+                    r.ids.append((q.id, len(sx & sy) / len(sx | sy) if (sx or sy) else 1.0, sx == sy))
+            out.append(r)
+    return out
+
+
+def render_pairwise(results: list[PairResult]) -> str:
+    rows = ["| pair | both labelled | verdict agreement (tiers 2-4) | kappa | tier-1 answers | rule-id sets identical | mean Jaccard |",
+            "|---|---|---|---|---|---|---|"]
+    notes: list[str] = []
+    for r in results:
+        if r.n == 0:
+            rows.append(f"| {r.a} vs {r.b} | 0 | - | - | - | - | - |")
+            continue
+        va = sum(x == y for _, x, y in r.verdicts)
+        k = cohen_kappa(r.verdicts)
+        t1 = sum(m for _, m in r.tier1)
+        idn = sum(same for *_, same in r.ids)
+        jac = sum(j for _, j, _ in r.ids) / len(r.ids) if r.ids else None
+        verdict_cell = f"{va}/{len(r.verdicts)}" + (f" ({va / len(r.verdicts):.0%})" if r.verdicts else "")
+        kappa_cell = f"{k:.2f}" if k is not None else "n/a"
+        jac_cell = f"{jac:.2f}" if jac is not None else "-"
+        rows.append(f"| {r.a} vs {r.b} | {r.n} | {verdict_cell} | {kappa_cell} | {t1}/{len(r.tier1)} | {idn}/{len(r.ids)} | {jac_cell} |")
+        for qid, x, y in r.verdicts:
+            if x != y:
+                notes.append(f"- {r.a} vs {r.b}, {qid}: `{x}` vs `{y}`")
+    return "\n".join(["## Pairwise agreement", "", *rows, "", *(["Verdict disagreements:", *notes, ""] if notes else [])])
