@@ -111,6 +111,10 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "format_error_rate": _rate(recs, lambda r: r["format_error"]),
         "api_error_rate": _rate(recs, lambda r: r["api_error"]),
         "step_limit_forced_rate": _rate(recs, lambda r: r["step_limit_forced"]),
+        # Share of questions with at least one invalid submission (the agent was told and could resubmit once); records
+        # from before this field existed are left out rather than counted as zero.
+        "invalid_submit_rate": _rate([r for r in recs if "invalid_submits" in r], lambda r: r["invalid_submits"] > 0),
+        "invalid_submits_per_q": _mean(_vals(recs, "invalid_submits")),
         "citation_rate": _rate(recs, lambda r: r["has_citation"]),
         "strict_precision": _mean(_vals(recs, "strict_precision")),  # over answers that cite something
         # Recall is undefined (None) for a question without gold rules: excluded, not scored 0. A question that
@@ -176,7 +180,7 @@ def summarise(records: list[Record], pricing_verified: bool) -> dict[str, Any]:
 
 PRIMARY_ROWS = [
     "verdict_accuracy", "verdict_accuracy_excl_failed", "format_error_rate", "api_error_rate",
-    "step_limit_forced_rate", "citation_rate", "strict_precision", "strict_recall", "lenient_precision",
+    "step_limit_forced_rate", "invalid_submit_rate", "invalid_submits_per_q", "citation_rate", "strict_precision", "strict_recall", "lenient_precision",
     "lenient_recall", "hallucinated_id_rate", "static_recall@5", "static_recall@10", "static_recall@20",
     "trajectory_recall", "tier1_exact_match", "tier1_contains", "tier1_not_applicable_rate",
     "input_tokens_per_q", "output_tokens_per_q", "llm_calls_per_q", "tool_rounds_per_q", "latency_mean_s",
@@ -208,7 +212,7 @@ def _fmt(cell: dict[str, Any] | None, key: str) -> str:
     if not cell or cell.get("mean") is None:
         return "n/a"
     mean, std = cell["mean"], cell["std"]
-    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q", "interventions_t2_4",
+    if key.endswith(("_tokens_per_q", "_s")) or key in {"llm_calls_per_q", "tool_rounds_per_q", "interventions_t2_4", "invalid_submits_per_q",
                                                                   "parts_selected_per_q"}:
         base = f"{mean:,.1f}" if mean < 100 else f"{mean:,.0f}"
         return base + (f" ± {std:.1f}" if std is not None else "")

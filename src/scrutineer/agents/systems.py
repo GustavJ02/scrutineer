@@ -262,6 +262,7 @@ class System:
             llm_latency_s=sum(r.llm_latency_s for r in runs), models=[m for r in runs for m in r.models],
             step_limit_forced=first.step_limit_forced or bool(revision_run and revision_run.step_limit_forced),
             tool_rounds=first.tool_rounds + (revision_run.tool_rounds if revision_run else 0),
+            invalid_submits=sum(r.invalid_submits for r in runs),  # every agent that ran: agent, verifier, revision
         )
         total = Usage()
         for u in usage.values():

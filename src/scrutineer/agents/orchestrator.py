@@ -185,6 +185,7 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
         llm_latency_s=sum(r.llm_latency_s for r in runs), models=[m for r in runs for m in r.models],
         step_limit_forced=any(r.step_limit_forced for r in spec_runs.values()),
         tool_rounds=sum(r.tool_rounds for r in spec_runs.values()),
+        invalid_submits=sum(r.invalid_submits for r in runs),  # router, every specialist and the merger
     )
     timing = {"router_s": router_s, "specialists_wall_s": specialists_wall_s,
               "specialists_sum_s": sum(v["wall_s"] for v in spec_info.values()), "merger_s": merger_s,

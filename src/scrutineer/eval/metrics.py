@@ -77,6 +77,7 @@ class Score:
     cache_write_tokens: int = 0
     llm_calls: int = 0
     tool_rounds: int = 0
+    invalid_submits: int = 0  # submissions rejected as invalid, summed over every agent of the setup
     latency_s: float = 0.0
     llm_latency_s: float = 0.0  # summed over LLM calls; exceeds wall time when agents run concurrently
     cost_usd: float = 0.0
@@ -184,7 +185,7 @@ def score_run(
         n_retrieved=len(result.retrieved_ids),
         input_tokens=run.usage.input_tokens, output_tokens=run.usage.output_tokens,
         cache_read_tokens=run.usage.cache_read_tokens, cache_write_tokens=run.usage.cache_write_tokens,
-        llm_calls=run.n_calls, tool_rounds=run.tool_rounds, latency_s=wall_s, llm_latency_s=run.llm_latency_s,
+        llm_calls=run.n_calls, tool_rounds=run.tool_rounds, invalid_submits=run.invalid_submits, latency_s=wall_s, llm_latency_s=run.llm_latency_s,
         cost_usd=run.usage.cost_usd(pricing), models=sorted(set(run.models)),
     )
     for k, v in id_match(cited, q.gold_rule_ids).items():
