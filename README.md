@@ -119,6 +119,25 @@ python scripts/run_experiment.py configs/experiments/grid_qwen3.5-27b-awq-think_
 llama.cpp (`llama-server -m <gguf> --jinja -c 32768 --port 8000`, `server: llama_cpp` via an override) and Ollama are supported by
 the adapter but only the Ollama path has been run (qwen3:4b / qwen3.5:9b on a 4 GB laptop GPU, for plumbing only).
 
+## Saving everything, rescoring instead of re-running
+Every run directory under `runs/` keeps all it needs to recompute its results without calling a model again:
+the rendered system prompts (`prompts.json`, by hash), every agent's full conversation (`traces.jsonl` → `agents`: user
+prompt, each reply, tool call and tool result, injected notices such as the step-limit message or a revision's feedback),
+every raw response including thinking blocks (`steps[].content_blocks`), the tokens, latencies and request parameters, what
+each setup logged (verification, routing, votes), the exact questions of the run (`questions.snapshot.jsonl`), the
+retriever's top-20 per question (`static_rankings.json`, so recall can be recomputed for any gold) and the index's rule ids.
+If a benchmark label turns out wrong later:
+```bash
+python scripts/rescore.py runs/<run> ... --benchmark benchmark/questions/*.jsonl --tag fixed   # no model is called
+python scripts/report.py runs/<run> ... --rescored fixed
+```
+`rescore.py` writes `results.<tag>.jsonl`, `summary.<tag>.json` and a provenance file next to the originals, which it never
+changes. Without `--benchmark` it reproduces the original results byte for byte (tested for every setup and checked on real
+runs). A gold verdict, gold answer, gold rule id or changelog flag can be corrected this way. A question whose **text** changed
+cannot: the model answered the old wording, so those questions are excluded and listed, and have to be run again.
+Runs made before this was added (`trace_schema` < 2, i.e. the early Haiku rehearsals) cannot be rescored. `runs/` is not in
+git: **back it up** (for example `tar czf runs-$(date +%F).tgz runs/` to somewhere outside the repo) after every experiment.
+
 ## Report
 `python scripts/report.py runs/<run> ... [--latest]` writes to `report/` (gitignored: the failure export contains model
 answers): `main_table.{md,tex}` (test split only; verdict accuracy with and without format errors, tier-1 exact match, rule-ID precision and
