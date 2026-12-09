@@ -34,8 +34,10 @@ SUBMIT_ANSWER = ToolSpec(
 )
 
 
-# The specialist's variant of submit_answer (same tool name): an explicit relevant_rules_found flag, and the verdict
-# is optional because a specialist whose part has nothing to say gives none.
+# The specialist's variant of submit_answer (same tool name): an explicit relevant_rules_found flag, and a verdict that
+# is null when the part has nothing to say. The verdict is required-but-nullable, not optional: with an optional
+# property Haiku left it out of every first submission (a measured invalid submission per specialist), because a model
+# skips what the schema lets it skip; a required field it must state.
 SUBMIT_SPECIALIST_ANSWER = ToolSpec(
     "submit_answer",
     "Submit the final answer. Call this exactly once, when you are done.",
@@ -47,10 +49,9 @@ SUBMIT_SPECIALIST_ANSWER = ToolSpec(
                 "description": "False if your part has no rule relevant to the question (then omit the verdict).",
             },
             "verdict": {
-                "type": "string",
-                "enum": [v.value for v in Verdict],
-                "description": "Required whenever relevant_rules_found is true (not_applicable for a question that "
-                "asks for a value or fact). Omit it only when relevant_rules_found is false.",
+                "anyOf": [{"type": "string", "enum": [v.value for v in Verdict]}, {"type": "null"}],
+                "description": "One of the listed values whenever relevant_rules_found is true (not_applicable for a "
+                "question that asks for a value or fact). null only when relevant_rules_found is false.",
             },
             "answer": {"type": "string", "description": "One to three sentences explaining the answer."},
             "short_answer": {
@@ -60,7 +61,7 @@ SUBMIT_SPECIALIST_ANSWER = ToolSpec(
             },
             "cited_rule_ids": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["relevant_rules_found", "answer", "short_answer", "cited_rule_ids"],
+        "required": ["relevant_rules_found", "verdict", "answer", "short_answer", "cited_rule_ids"],
         "additionalProperties": False,
     },
     strict=True,
@@ -92,9 +93,9 @@ def explain_specialist_problem(data: dict[str, Any]) -> str:
     if not isinstance(data.get("relevant_rules_found", True), bool):
         return "relevant_rules_found must be true or false"
     if data.get("relevant_rules_found", True) and data.get("verdict") not in {v.value for v in Verdict}:
-        return ("relevant_rules_found is true, so a verdict is required (one of the listed values; use not_applicable "
-                "for a question that asks for a value or fact). Set relevant_rules_found to false only if your part "
-                "has nothing relevant")
+        return ("relevant_rules_found is true, so the verdict must be one of the listed values (not null; use "
+                "not_applicable for a question that asks for a value or fact). Set relevant_rules_found to false only "
+                "if your part has nothing relevant")
     return "the arguments do not match the schema"
 
 
@@ -106,7 +107,7 @@ def parse_specialist_answer(data: dict[str, Any]) -> Answer | None:
     if not isinstance(found, bool):
         return None
     if found:
-        return parse_answer(data)
+        return parse_answer(data)  # a null or missing verdict is invalid here
     answer, cited, short = data.get("answer"), data.get("cited_rule_ids", []), data.get("short_answer", "")
     if not isinstance(answer, str) or not isinstance(cited, list) or not isinstance(short, str):
         return None

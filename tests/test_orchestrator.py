@@ -168,7 +168,7 @@ def test_all_prompts_share_the_verdict_definitions(index: RuleIndex) -> None:
     finish = lambda t: t[t.index("Finish by calling the submit_answer tool"):]  # noqa: E731
     assert finish(prompts["merger"]) == finish(prompts["single"])  # type: ignore[arg-type]
     spec_finish, single_finish = finish(prompts["specialist"]), finish(prompts["single"])  # type: ignore[arg-type]
-    assert "- relevant_rules_found:" in spec_finish and "Omit it only when relevant_rules_found is false" in spec_finish and "Required whenever relevant_rules_found is true" in spec_finish
+    assert "- relevant_rules_found:" in spec_finish and "Use null only when relevant_rules_found is false" in spec_finish and "Required whenever relevant_rules_found is true" in spec_finish
     for bullet in ("- short_answer:", "- cited_rule_ids:"):
         assert single_finish[single_finish.index(bullet):] == spec_finish[spec_finish.index(bullet):]
     assert "part EV (" in prompts["specialist"] and "Chapters:" in (prompts["router"] or "") and "at most 2" in (prompts["router"] or "")
@@ -279,6 +279,7 @@ def test_overlap_between_specialists_retrieved_rules(index: RuleIndex) -> None:
 from scrutineer.agents.answer import (  # noqa: E402
     SUBMIT_ANSWER,
     SUBMIT_SPECIALIST_ANSWER,
+    explain_specialist_problem,
     parse_specialist_answer,
     specialist_answer_from_text,
 )
@@ -295,6 +296,11 @@ def test_specialist_answer_parsing() -> None:
                                      "short_answer": "", "cited_rule_ids": []})
     assert given is not None and given.verdict is None  # a verdict given alongside "found nothing" is dropped
     assert parse_specialist_answer({"relevant_rules_found": True, "answer": "a", "short_answer": "", "cited_rule_ids": []}) is None
+    null_found = {"relevant_rules_found": True, "verdict": None, "answer": "a", "short_answer": "", "cited_rule_ids": []}
+    assert parse_specialist_answer(null_found) is None  # null is only for "found nothing"
+    assert "not null" in explain_specialist_problem(null_found)
+    null_nothing = parse_specialist_answer({**null_found, "relevant_rules_found": False})
+    assert null_nothing is not None and null_nothing.verdict is None and not null_nothing.relevant_rules_found
     assert parse_specialist_answer({"relevant_rules_found": "no", "verdict": "allowed", "answer": "a"}) is None
     legacy = parse_specialist_answer({"verdict": "allowed", "answer": "a", "short_answer": "", "cited_rule_ids": []})
     assert legacy is not None and legacy.relevant_rules_found  # absent means found (text fallback without the flag)
@@ -302,11 +308,13 @@ def test_specialist_answer_parsing() -> None:
     assert fb is not None and not fb.relevant_rules_found and fb.verdict is None
 
 
-def test_specialist_tool_spec_keeps_the_verdict_optional_but_the_signal_required() -> None:
+def test_specialist_tool_spec_makes_the_verdict_required_but_nullable() -> None:
     sp = SUBMIT_SPECIALIST_ANSWER.parameters
     assert SUBMIT_SPECIALIST_ANSWER.name == "submit_answer" and SUBMIT_SPECIALIST_ANSWER.strict
     assert sp["properties"]["relevant_rules_found"]["type"] == "boolean"
-    assert "relevant_rules_found" in sp["required"] and "verdict" not in sp["required"] and not sp["additionalProperties"]
+    assert {"relevant_rules_found", "verdict"} <= set(sp["required"]) and not sp["additionalProperties"]
+    assert {"type": "null"} in sp["properties"]["verdict"]["anyOf"]  # nullable, so a part with nothing to say can say null
+    assert set(sp["properties"]) == set(sp["required"])  # strict schema: every property required (nothing is skippable)
     assert "relevant_rules_found" not in SUBMIT_ANSWER.parameters["properties"]  # single / merger are unchanged
     assert "verdict" in SUBMIT_ANSWER.parameters["required"]
 
@@ -368,7 +376,7 @@ def test_found_rules_without_a_verdict_gets_one_chance_to_correct(index: RuleInd
     assert res.orchestration["specialists"]["A"]["invalid_submits"] == 1  # type: ignore[index]
     assert res.orchestration["specialists"]["A"]["relevant_rules_found"] is True  # type: ignore[index]
     feedback = next(m for m in llm.calls[2][1] if isinstance(m, ToolResult) and m.tool_call_id == "sb")
-    assert feedback.is_error and "verdict is required" in feedback.content and "not_applicable" in feedback.content
+    assert feedback.is_error and "the verdict must be one of the listed values" in feedback.content and "not_applicable" in feedback.content
     # still invalid on the second try: the specialist fails (no endless retries)
     _, res = go(index, [("", [routing(["A"])]), ("", [bad("s1")]), ("", [bad("s2")])])
     assert res.orchestration["specialists_failed"] == ["A"] and res.run.answer is None  # type: ignore[index]

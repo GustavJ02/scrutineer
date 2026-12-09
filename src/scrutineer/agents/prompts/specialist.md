@@ -34,7 +34,7 @@ Finish by calling the submit_answer tool exactly once:
 - verdict: one of
 {{VERDICTS}}
   Required whenever relevant_rules_found is true, also for a question that asks for a value or fact (then
-  "not_applicable"). Omit it only when relevant_rules_found is false.
+  "not_applicable"). Use null only when relevant_rules_found is false.
 - answer: one to three sentences stating the answer and the reason for it. If relevant_rules_found is false, one
   sentence saying that part {{PART}} has nothing relevant.
 - short_answer: if the question asks for a value or fact, only that value with its unit and nothing else

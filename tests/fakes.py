@@ -39,5 +39,5 @@ def routing(parts: list[str], reason: str = "because", cid: str = "ro") -> ToolC
 
 def found_nothing(cid: str = "sn", note: str = "This part has nothing relevant.") -> ToolCall:
     """A specialist's submit_answer saying its part has nothing to add (no verdict)."""
-    return ToolCall(cid, "submit_answer", {"relevant_rules_found": False, "answer": note, "short_answer": "",
+    return ToolCall(cid, "submit_answer", {"relevant_rules_found": False, "verdict": None, "answer": note, "short_answer": "",
                                            "cited_rule_ids": []})
