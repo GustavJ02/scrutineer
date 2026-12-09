@@ -1,0 +1,13 @@
+# Plumbing smoke model only (fits the 4 GB laptop GPU): never part of the experiment grid.
+# Sampling = the Qwen3 authors' recommendation for non-thinking mode. Local models do NOT use temperature 0.
+name: ollama-qwen3-4b-nothink
+provider: openai_compat
+server: ollama
+model_id: qwen3:4b
+base_url: http://localhost:11434      # Ollama native API root; override with $SCRUTINEER_OLLAMA_URL for another host
+base_url_env: SCRUTINEER_OLLAMA_URL
+context_window: 8192                  # sent as num_ctx; prompt + max_tokens is checked against it before every call
+max_tokens: 1500
+thinking: false
+sampling: {temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0.0}
+timeout_s: 900

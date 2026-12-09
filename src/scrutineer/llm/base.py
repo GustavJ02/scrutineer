@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class Pricing(BaseModel):
@@ -37,9 +37,34 @@ class ModelConfig(BaseModel):
     max_tokens: int = 16000
     timeout_s: float = 600.0
     max_retries: int = 3
-    base_url: str | None = None  # openai_compat
+    # --- openai_compat (local open-weight models behind vLLM, llama.cpp or Ollama) -------------------------------------
+    # Local models use the sampling the model's authors recommend (``sampling``), not temperature 0, so repeats differ;
+    # ``temperature`` / ``send_temperature`` above are Anthropic-only. No seed is ever sent.
+    server: Literal["vllm", "llama_cpp", "ollama", "openai_chat"] = "vllm"  # ollama: native /api/chat; others: /v1/chat/completions
+    base_url: str | None = None  # vllm/llama.cpp: .../v1 ; ollama: the host root, e.g. http://localhost:11434
+    base_url_env: str | None = None  # env var that overrides base_url (keep machine-specific hosts out of the repo)
+    api_key_env: str | None = None  # env var holding a bearer token, if the server wants one
+    context_window: int | None = None  # tokens; REQUIRED for openai_compat. Ollama: sent as num_ctx. vLLM: must equal --max-model-len
+    thinking: bool | None = None  # True/False switches the model's thinking; None leaves the model's default
+    thinking_kwarg: str = "enable_thinking"  # chat-template kwarg for vllm / llama.cpp (the key differs between model families)
+    sampling: dict[str, float | int] = {}  # temperature, top_p, top_k, min_p, presence_penalty, repetition_penalty, ...
+    extra_body: dict[str, Any] = {}  # merged into every request body as is
+    chars_per_token: float = 3.0  # conservative prompt-size estimate for the context pre-check
+    est_output_tok_s: float | None = None  # decode speed of this model on its server; for --dry-run runtime estimates only
+    est_prefill_tok_s: float | None = None  # prompt-processing speed; for --dry-run runtime estimates only
     pricing: Pricing = Pricing()
     pricing_verified: bool = False  # dollars are only as good as these prices; tokens are the primary metric
+
+    @model_validator(mode="after")
+    def _check_provider_fields(self) -> ModelConfig:
+        if self.provider == "openai_compat":
+            if not (self.base_url or self.base_url_env):
+                raise ValueError("openai_compat needs base_url (or base_url_env)")
+            if not self.context_window or self.context_window <= 0:
+                raise ValueError("openai_compat needs an explicit context_window (tokens); the server's context is never guessed")
+            if self.max_tokens >= self.context_window:
+                raise ValueError("max_tokens must be smaller than context_window")
+        return self
 
 
 @dataclass
@@ -136,4 +161,8 @@ def build_llm(config: ModelConfig) -> LLM:
         from .anthropic import AnthropicLLM
 
         return AnthropicLLM(config)
-    raise NotImplementedError(f"provider {config.provider!r} is not implemented yet (phase 2)")
+    if config.provider == "openai_compat":
+        from .openai_compat import OpenAICompatLLM
+
+        return OpenAICompatLLM(config)
+    raise NotImplementedError(f"provider {config.provider!r} is not implemented")
