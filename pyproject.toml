@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 embed = ["sentence-transformers>=3.0"]
+report = ["matplotlib>=3.8"]
 dev = ["pytest>=8.0", "mypy>=1.10", "types-PyYAML"]
 
 [build-system]
