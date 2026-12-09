@@ -70,7 +70,7 @@ def run(tmp_path: Path, index: RuleIndex, setup: str, qs: list[Question] | None 
     exp = tmp_path / "exp.yaml"
     exp.write_text(yaml.safe_dump({"name": f"t_{setup}", "model": "claude-haiku-5-5", "system": setup, "benchmark": [str(bench)],
                                    "repeats": 2, "concurrency": 1, "overrides": OVERRIDES.get(setup, {})}))
-    out = run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM(per_pair(setup) * 2), index=index)
+    out = run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM(per_pair(setup) * 2), index=index, allow_unfrozen=True)
     assert out is not None
     return out, bench
 

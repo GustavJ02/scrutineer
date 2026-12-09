@@ -29,6 +29,8 @@ def main() -> None:
     runs = pick_runs(a.runs, latest=a.latest, tag=a.rescored)
     written = build_report(runs, a.out, figures=not a.no_figures)
     print(f"{len(runs)} runs ({len({r.model for r in runs})} models) -> {a.out}")
+    if unfrozen := [r.run_id for r in runs if (r.config.get("prompt_freeze") or {}).get("override_used")]:
+        print(f"WARNING: {len(unfrozen)} runs were made with --allow-unfrozen (prompts differed from the freeze): {', '.join(unfrozen)}")
     if n := unsplit_count(runs):
         print(f"WARNING: {n} records have no split (question not found in the benchmark); they are in neither table")
     if not any(r.records for r in only_split(runs, "test")):

@@ -49,6 +49,7 @@ from .benchmark import Question, load_questions
 from .cost import BudgetExceeded, CostTracker
 from .estimate import estimate, load_profiles, render, setup_key
 from .metrics import STATIC_KS, Score, score_run
+from ..freeze import FREEZE_PATH, PromptsNotFrozen, check as check_freeze, git_commit, open_rules, status_dict
 from ..agents.transcript import serialize_messages, sha
 from ..retrieval.index import recall_from_ranking
 
@@ -142,6 +143,8 @@ def run_experiment(
     out_root: Path | None = None,
     llm: LLM | None = None,
     index: RuleIndex | None = None,
+    allow_unfrozen: bool = False,
+    freeze_file: Path | None = None,
 ) -> Path | None:
     load_dotenv(ROOT / ".env")
     exp = ExperimentConfig(**load_yaml(exp_path))
@@ -160,6 +163,12 @@ def run_experiment(
               f"(model {exp.model}, setup {key}); peak simultaneous API calls ~ {peak}; no API calls made")
         print(render(estimate(len(questions), exp.repeats, key, plan_system.samples, plan_model, exp.concurrency, exp.budget_usd,
                               load_profiles()), key))
+        db = ROOT / "data" / "rulebook.db"
+        if db.exists():
+            fs = check_freeze(None, open_rules(db), freeze_file or FREEZE_PATH)
+            tests = sum(q.effective_split == "test" for q in questions)
+            print(f"  prompt freeze: {'OK' if fs.ok else 'NOT OK'} ({fs.explain()}); {tests} of these questions are test split"
+                  + ("" if fs.ok or not tests else ", so a real run would be REFUSED without --allow-unfrozen"))
         return None
     print(f"{exp.name}: peak simultaneous API calls ~ {peak} (concurrency {exp.concurrency})")
 
@@ -170,6 +179,17 @@ def run_experiment(
     llm = llm or build_llm(model_cfg)
     system = System(system_cfg, llm, index)
     resolved = resolve(exp, index, system.prompt, system.extra_prompts)
+    # Prompt freeze: a run with test-split questions must send the frozen prompts (see freeze.py).
+    includes_test = any(q.effective_split == "test" for q in questions)
+    freeze = check_freeze(system, index, freeze_file or FREEZE_PATH)
+    override = includes_test and not freeze.ok and allow_unfrozen
+    resolved["prompt_freeze"] = {**status_dict(freeze), "required": includes_test, "allow_unfrozen": allow_unfrozen,
+                                 "override_used": override, "current_commit": git_commit()}
+    if includes_test and not freeze.ok:
+        if not allow_unfrozen:
+            raise PromptsNotFrozen(f"refusing to run test-split questions: {freeze.explain()}. Freeze the prompts with "
+                                   "scripts/freeze_prompts.py, or pass --allow-unfrozen (logged in the run).")
+        print(f"WARNING: running test-split questions with UNFROZEN prompts (--allow-unfrozen): {freeze.explain()}", flush=True)
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_dir = (out_root or ROOT / "runs") / f"{stamp}_{exp.name}_{resolved['config_hash'][:8]}"

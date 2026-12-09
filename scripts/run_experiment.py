@@ -15,8 +15,10 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="only the first N questions")
     ap.add_argument("--repeats", type=int, help="override the config's number of repeats")
     ap.add_argument("--dry-run", action="store_true", help="print the plan; make no API calls")
+    ap.add_argument("--allow-unfrozen", action="store_true",
+                    help="run test-split questions even though the prompts differ from configs/prompt_freeze.json (logged in the run)")
     a = ap.parse_args()
-    run_experiment(a.experiment, limit=a.limit, repeats=a.repeats, dry_run=a.dry_run)
+    run_experiment(a.experiment, limit=a.limit, repeats=a.repeats, dry_run=a.dry_run, allow_unfrozen=a.allow_unfrozen)
 
 
 if __name__ == "__main__":

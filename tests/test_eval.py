@@ -134,7 +134,7 @@ def test_run_experiment_end_to_end(tmp_path: Path, index: RuleIndex) -> None:
                                    "benchmark": [str(qs)], "repeats": 2, "concurrency": 2}))
     script = [("", [submit("allowed", ["A 1.1.1"], "s1")]), ("", [submit("not_applicable", ["A 1.1.1"], "s2")])] * 2
     llm = FakeLLM(script)
-    out = run_experiment(exp, out_root=tmp_path / "runs", llm=llm, index=index)
+    out = run_experiment(exp, out_root=tmp_path / "runs", llm=llm, index=index, allow_unfrozen=True)
     assert out is not None
     cfg = json.loads((out / "config.resolved.json").read_text())
     assert len(cfg["config_hash"]) == 64 and "Verdict" not in cfg["system"]["prompt_text"]

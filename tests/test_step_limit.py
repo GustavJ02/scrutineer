@@ -107,7 +107,7 @@ def test_the_rate_survives_the_whole_runner_into_results_and_summary(tmp_path: P
                                    "concurrency": 1, "overrides": {"system": {"max_steps": 1}}}))
     # per repeat: q1 spends its one tool step and is forced to submit, q2 submits at once
     script = [SEARCH, sub("a"), sub("b")] * 2
-    out = run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM(script), index=index)
+    out = run_experiment(exp, out_root=tmp_path / "runs", llm=FakeLLM(script), index=index, allow_unfrozen=True)
     assert out is not None
     results = [json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()]
     assert {(r["id"], r["repeat"]): r["step_limit_forced"] for r in results} == {("q1", 1): True, ("q2", 1): False, ("q1", 2): True, ("q2", 2): False}
