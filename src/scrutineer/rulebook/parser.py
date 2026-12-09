@@ -312,10 +312,10 @@ def parse_text(raw: str) -> Rulebook:
         n.parent_id = p
     for n in nodes:  # inherit applicability tags from ancestors
         tags = list(n.tags)
-        p = index.get(n.parent_id) if n.parent_id else None
-        while p is not None:
-            tags.extend(p.tags)
-            p = index.get(p.parent_id) if p.parent_id else None
+        anc = index.get(n.parent_id) if n.parent_id else None
+        while anc is not None:
+            tags.extend(anc.tags)
+            anc = index.get(anc.parent_id) if anc.parent_id else None
         n.tags = sorted(set(tags))
 
     edges: list[Edge] = []

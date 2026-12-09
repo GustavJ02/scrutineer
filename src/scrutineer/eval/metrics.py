@@ -132,12 +132,12 @@ def _score_verification(s: Score, q: Question, v: dict[str, Any]) -> None:
     s.verdict_changed = bool(v["verdict_changed"])
     raw = v["initial_answer"]
     init = Answer(Verdict(raw["verdict"]), raw["answer"], raw["cited_rule_ids"], raw.get("short_answer", "")) if raw else None
-    s.verdict_initial = init.verdict.value if init else None
+    s.verdict_initial = init.verdict.value if init and init.verdict else None
     s.initial_verdict_correct = score_verdict(init.verdict if init else None, q.gold_verdict, failed=init is None)
     for k, val in id_match(init.cited_rule_ids if init else [], q.gold_rule_ids).items():
         setattr(s, f"initial_{k}", val)
     if q.tier == 1:
-        s.initial_em = bool(init) and exact_match(init.short_answer, q.gold_answer, q.accepted_answers)
+        s.initial_em = init is not None and exact_match(init.short_answer, q.gold_answer, q.accepted_answers)
 
 
 def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
@@ -201,7 +201,7 @@ def score_run(
         s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
     if q.tier == 1:
         # Primary: exact match of the normalised short_answer against the gold or any accepted answer. Secondary: the gold value appears in either field.
-        s.em = bool(ans) and exact_match(ans.short_answer, q.gold_answer, q.accepted_answers)
-        s.contains = bool(ans) and (contains_match(ans.short_answer, q.gold_answer, q.accepted_answers)
+        s.em = ans is not None and exact_match(ans.short_answer, q.gold_answer, q.accepted_answers)
+        s.contains = ans is not None and (contains_match(ans.short_answer, q.gold_answer, q.accepted_answers)
                                     or contains_match(ans.answer, q.gold_answer, q.accepted_answers))
     return s

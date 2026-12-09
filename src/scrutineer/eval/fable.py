@@ -103,9 +103,9 @@ def parse_fable_jsonl(text: str, questions: list[Question]) -> tuple[dict[str, F
             id=qid, verdict=verdict, short_answer=str(sa).strip() if sa not in (None, "") else None,
             rule_ids=list(dict.fromkeys(normalize_rule_id(str(i)) for i in ids)),
             evidence=[{"rule_id": normalize_rule_id(str(e["rule_id"])), "quote": str(e["quote"])} for e in ev],
-            confidence=conf, confidence_reason=str(d.get("confidence_reason", "")),
+            confidence=str(conf), confidence_reason=str(d.get("confidence_reason", "")),
             flags=[{"type": f["type"], "detail": str(f.get("detail", ""))} for f in flags],
-            recommendation=rec, proposed_fix=(str(d["proposed_fix"]) if d.get("proposed_fix") else None))
+            recommendation=str(rec), proposed_fix=(str(d["proposed_fix"]) if d.get("proposed_fix") else None))
     return labels, problems
 
 

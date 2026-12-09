@@ -138,7 +138,7 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
 def _across(per_repeat: list[dict[str, float | None]]) -> dict[str, dict[str, float | int | None]]:
     out: dict[str, dict[str, float | int | None]] = {}
     for key in per_repeat[0]:
-        xs = [m[key] for m in per_repeat if m[key] is not None]
+        xs = [v for m in per_repeat if (v := m[key]) is not None]
         out[key] = {
             "mean": statistics.fmean(xs) if xs else None,
             "std": statistics.stdev(xs) if len(xs) > 1 else None,

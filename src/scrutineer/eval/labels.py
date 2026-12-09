@@ -231,7 +231,7 @@ def add_labels(path: Path, labels: dict[str, ParsedLabel], by: str) -> int:
             q.labels = [x for x in q.labels if x.by != by] + [
                 Label(by=by, verdict=lab.verdict, short_answer=lab.short_answer, rule_ids=lab.rule_ids,  # type: ignore[arg-type]
                       missing_fact=lab.missing_fact, confidence=lab.confidence, flags=lab.flags,  # type: ignore[arg-type]
-                      recommendation=lab.recommendation)
+                      recommendation=lab.recommendation)  # type: ignore[arg-type]
             ]
             n += 1
     path.write_text("".join(q.model_dump_json() + "\n" for q in qs))
@@ -312,9 +312,10 @@ def render_agreement(a: Agreement) -> str:
         same = sum(set(d) == set(r) for _, d, r in a.ids)
         jac = [len(set(d) & set(r)) / len(set(d) | set(r)) if (d or r) else 1.0 for _, d, r in a.ids]
         out += [f"## Rule ids: {same}/{len(a.ids)} identical sets; mean Jaccard {sum(jac) / len(jac):.2f}", ""]
-        for i, d, r in a.ids:
-            if set(d) != set(r):
-                out.append(f"- {i}: draft-only {sorted(set(d) - set(r)) or '-'}, {a.by}-only {sorted(set(r) - set(d)) or '-'}")
+        for i, draft_ids, other_ids in a.ids:
+            if set(draft_ids) != set(other_ids):
+                out.append(f"- {i}: draft-only {sorted(set(draft_ids) - set(other_ids)) or '-'}, "
+                           f"{a.by}-only {sorted(set(other_ids) - set(draft_ids)) or '-'}")
         out += [""]
     if a.gaps_checked:
         out += [f"## Scenario completeness: {a.gaps_checked} checked, {len(a.gaps)} flagged (each must be fixed or dropped)", ""]

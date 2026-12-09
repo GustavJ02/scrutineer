@@ -125,8 +125,8 @@ class RuleTools:
 
     def get_rule(self, rule_id: str) -> tuple[str, list[str]]:
         rid = normalize_rule_id(rule_id)
-        abbr = self.index.q("SELECT meaning FROM abbreviations WHERE abbr=?", (rule_id.strip(),))
-        abbr = abbr[0] if abbr else None
+        abbr_rows = self.index.q("SELECT meaning FROM abbreviations WHERE abbr=?", (rule_id.strip(),))
+        abbr = abbr_rows[0] if abbr_rows else None
         node = self._node(rid)
         if node is None:
             if abbr:

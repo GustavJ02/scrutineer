@@ -63,13 +63,13 @@ def analyse(rb: Rulebook, count_tokens: Callable[[str], int] | None = None) -> d
     ch = {n.id: n for n in rb.nodes if n.kind == "chapter"}
     toc_issues = []
     for cid, t in toc_ch.items():
-        n = ch.get(cid)
-        if n is None:
+        chapter = ch.get(cid)
+        if chapter is None:
             toc_issues.append(f"{cid}: in TOC, not parsed")
-        elif _flat(n.title) != _flat(t.title):
-            toc_issues.append(f"{cid}: title differs ({n.title!r} vs TOC {t.title!r})")
-        elif n.page != t.page:
-            toc_issues.append(f"{cid}: page {n.page} vs TOC {t.page}")
+        elif _flat(chapter.title) != _flat(t.title):
+            toc_issues.append(f"{cid}: title differs ({chapter.title!r} vs TOC {t.title!r})")
+        elif chapter.page != t.page:
+            toc_issues.append(f"{cid}: page {chapter.page} vs TOC {t.page}")
     toc_issues += [f"{cid}: parsed, not in TOC" for cid in ch if cid not in toc_ch]
     a["toc_issues"] = toc_issues
 
@@ -157,14 +157,14 @@ def render_markdown(rb: Rulebook, a: dict[str, object], meta: dict[str, str]) ->
     section("Figure-dependent rules: figure caption inside the rule", a["figure_caption"], False)  # type: ignore[arg-type]
     section("Figure-dependent rules: text refers to a figure", a["figure_ref"], False)  # type: ignore[arg-type]
     out += ["## ID sequence gaps / ordering (may be legitimate; each can also mean a missed rule)", ""]
-    out += [f"- {g}" for g in a["id_gaps"]] or ["none"]  # type: ignore[union-attr]
+    out += [f"- {g}" for g in a["id_gaps"]] or ["none"]  # type: ignore[attr-defined]
     out += ["", "## Unresolved cross-references", ""]
-    out += [f"- {s} -> {d}" for s, d in a["unresolved_refs"]] or ["none"]  # type: ignore[union-attr]
-    out += ["", "## TOC cross-check", ""] + ([f"- {t}" for t in a["toc_issues"]] or ["none"])  # type: ignore[union-attr]
+    out += [f"- {s} -> {d}" for s, d in a["unresolved_refs"]] or ["none"]  # type: ignore[attr-defined]
+    out += ["", "## TOC cross-check", ""] + ([f"- {t}" for t in a["toc_issues"]] or ["none"])  # type: ignore[attr-defined]
     out += ["", "## Changelog ids not found in the rule tree", ""]
-    out += [f"- {t}" for t in a["changelog_unmatched"]] or ["none"]  # type: ignore[union-attr]
-    out += ["", "## Parser warnings", ""] + ([f"- {t}" for t in a["parser_issues"]] or ["none"])  # type: ignore[union-attr]
+    out += [f"- {t}" for t in a["changelog_unmatched"]] or ["none"]  # type: ignore[attr-defined]
+    out += ["", "## Parser warnings", ""] + ([f"- {t}" for t in a["parser_issues"]] or ["none"])  # type: ignore[attr-defined]
     if "over_token_limit" in a:
         out += ["", f"## Rules over {MAX_E5_TOKENS} e5 tokens (truncated when embedded)", ""]
-        out += [f"- {r}: {t} tokens" for r, t in a["over_token_limit"]] or ["none"]  # type: ignore[union-attr]
+        out += [f"- {r}: {t} tokens" for r, t in a["over_token_limit"]] or ["none"]  # type: ignore[attr-defined]
     return "\n".join(out) + "\n"

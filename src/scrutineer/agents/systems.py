@@ -86,7 +86,7 @@ def usage_dict(u: Usage) -> dict[str, int]:
 def build_review_prompt(question: str, scenario: str | None, ans: Answer, pool: str, missing: list[str],
                         sections: list[str]) -> str:
     cited = ", ".join(ans.cited_rule_ids) or "(none)"
-    parts = [format_question(question, scenario), "", "Submitted answer:", f"- verdict: {ans.verdict.value}",
+    parts = [format_question(question, scenario), "", "Submitted answer:", f"- verdict: {ans.verdict.value if ans.verdict else '(none)'}",
              f"- answer: {ans.answer}", f"- short_answer: {ans.short_answer or '(empty)'}", f"- cited_rule_ids: {cited}", ""]
     if pool:
         parts += ["Rule text (the cited rules first, then the rules they cross-reference):", "", pool]

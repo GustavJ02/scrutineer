@@ -55,7 +55,7 @@ def build_merge_prompt(question: str, scenario: str | None, routing: dict[str, A
             parts += [f"Specialist {part}: relevant_rules_found = false (this part has nothing to add; no verdict).",
                       f"- note: {ans.answer}", ""]
             continue
-        parts += [f"Specialist {part}:", f"- verdict: {ans.verdict.value}", f"- answer: {ans.answer}",
+        parts += [f"Specialist {part}:", f"- verdict: {ans.verdict.value if ans.verdict else '(none)'}", f"- answer: {ans.answer}",
                   f"- short_answer: {ans.short_answer or '(empty)'}",
                   f"- cited_rule_ids: {', '.join(ans.cited_rule_ids) or '(none)'}", ""]
     parts += ["Text of the cited rules:", "", pool or "(no rule was cited)"]
@@ -112,8 +112,8 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
 
     t_phase = time.perf_counter()
     if cfg.parallel_specialists and len(parts) > 1:
-        with ThreadPoolExecutor(max_workers=len(parts)) as pool:
-            done = list(pool.map(work, parts))  # map keeps the input order
+        with ThreadPoolExecutor(max_workers=len(parts)) as executor:
+            done = list(executor.map(work, parts))  # map keeps the input order
     else:
         done = [work(p) for p in parts]
     specialists_wall_s = time.perf_counter() - t_phase
