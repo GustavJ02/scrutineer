@@ -9,7 +9,9 @@ model_id: qwen3.5-9b                  # the --served-model-name of the vLLM serv
 base_url: http://localhost:8000/v1   # the GPU machine's address goes into $SCRUTINEER_LOCAL_BASE_URL (.env), not into the repo
 base_url_env: SCRUTINEER_LOCAL_BASE_URL
 api_key_env: null
-context_window: 32768                # must equal the server's --max-model-len; checked against the server before the first call
+context_window: 65536                # must equal the server's --max-model-len; checked against the server before the first call.
+                                     # 64k, not 32k: the largest measured agent prompt is ~26k tokens (Claude's tokenizer), which a
+                                     # 32k window minus a 12k thinking budget (20.7k) would refuse on ~2% of `single` calls.
 max_tokens: 12000                     # one reply, thinking included; prompt + max_tokens is checked against context_window
 thinking: true                    # chat_template_kwargs.enable_thinking, switched per request
 thinking_kwarg: enable_thinking

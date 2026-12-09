@@ -80,13 +80,15 @@ the report and pin its revision):
 ```bash
 python -m venv vllm-env && source vllm-env/bin/activate && pip install vllm      # a release with Qwen3.5 support
 hf download QuantTrio/Qwen3.5-27B-AWQ                                              # 4-bit AWQ, roughly 15-17 GB
-vllm serve QuantTrio/Qwen3.5-27B-AWQ --served-model-name qwen3.5-27b --port 8000 --max-model-len 32768 \
+vllm serve QuantTrio/Qwen3.5-27B-AWQ --served-model-name qwen3.5-27b --port 8000 --max-model-len 65536 \
     --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder --gpu-memory-utilization 0.92
 # the small model (stop the 27B server first, or use another port):
-vllm serve Qwen/Qwen3.5-9B --served-model-name qwen3.5-9b --port 8000 --max-model-len 32768 \
+vllm serve Qwen/Qwen3.5-9B --served-model-name qwen3.5-9b --port 8000 --max-model-len 65536 \
     --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
 ```
-`--max-model-len` must equal `context_window` in the model config (the adapter checks it against the server). On the machine
+`--max-model-len` must equal `context_window` in the model config (the adapter checks it against the server). 64k because the largest agent prompt measured so far is ~26k tokens (Claude's tokenizer; Qwen's will differ) and
+thinking mode reserves 12k for output; if the 27B does not fit with that window and the KV cache for 4 concurrent
+questions, lower `concurrency` in `configs/grid.yaml` first, then the window (and keep both numbers equal). On the machine
 that runs the experiments, put the server address in `.env` (gitignored) and smoke-test before any run:
 ```bash
 echo 'SCRUTINEER_LOCAL_BASE_URL=http://<gpu-host>:8000/v1' >> .env     # or an ssh tunnel: ssh -L 8000:localhost:8000 <gpu-host>

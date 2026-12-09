@@ -9,8 +9,8 @@ rulebook (FS Rules 2027 v1.1, `rulebook_version = "FS-2027-v1.1"`), using retrie
 
 Setups: `closed_book` (no retrieval), `single` (one agent with retrieval tools), `single_verifier` (single +
 verifier), `orchestrator` (router + one specialist per rulebook part). Each runs with Claude (Anthropic API)
-and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Phase 1 covers only
-`closed_book` and `single` with Anthropic.
+and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). All setups, the Anthropic and the local adapters and the full experiment grid are built; the first real runs wait for
+verified benchmark labels.
 
 ## Hard rules (this repo is public)
 - **Never commit rulebook text or the PDF.** `data/` and `runs/` are gitignored; so are `*.pdf` and `.env`.
@@ -24,9 +24,9 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
 - Python >= 3.12, fully typed (mypy strict), `pyproject.toml`, minimal dependencies.
 - A run is fully described by one experiment config (`configs/experiments/*.yaml`) that references a model
   config and a system config. Adding a model or setup should only require a new config file.
-- Temperature 0 is the default in every Claude model config; **local models are the exception**: they use the sampling the
+- Temperature 0 is the default in every Claude model config, but **local models are the exception**: they use the sampling the
   model's authors recommend (`sampling:` in the model config), never temperature 0, and no seed is sent, so repeats differ.
-- Temperature 0 is the default in every model config. Anthropic's API rejects `temperature` (verified 2026-12-01 on
+  Anthropic's API rejects `temperature` (verified 2026-12-01 on
   claude-haiku-5-5 and claude-sonnet-5-5: 400 "Extra inputs are not permitted"),
   so the Anthropic adapter omits it unless `send_temperature: true` is set and logs `temperature_sent` per call;
   the OpenAI-compatible adapter sends it. Because Claude runs are therefore not deterministic, every setup is run
