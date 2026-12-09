@@ -123,14 +123,20 @@ the adapter but only the Ollama path has been run (qwen3:4b / qwen3.5:9b on a 4 
 The prompts, the verdict definitions and the answer schemas were tuned while the seed (dev) questions were being looked at. Before
 the test split is run they are frozen: `python scripts/freeze_prompts.py` renders every prompt exactly as a run would send it (the
 router with the real parts overview, the specialist once per part), hashes each prompt and each tool schema and the whole set, and
-writes them with the git commit to `configs/prompt_freeze.json` (commit that file; the script refuses while a prompt-relevant file
-has uncommitted changes). From then on `run_experiment.py` refuses to run **any experiment that includes test-split questions**
-unless the prompts it would send match the frozen ones: both the global hash (any prompt or tool schema anywhere) and this run's
-own prompts, which also catches an experiment override that changes a prompt (for example `max_parts`). Dev-only runs are not
-affected. `--allow-unfrozen` overrides the refusal; the override is recorded in the run's `config.resolved.json`
+writes them, the **index fingerprint** and the git commit to `configs/prompt_freeze.json` (commit that file; the script refuses
+while a prompt-relevant file has uncommitted changes). From then on `run_experiment.py` refuses to run **any experiment that
+includes test-split questions** unless the prompts it would send match the frozen ones (both the global hash, covering any prompt
+or tool schema anywhere, and this run's own prompts, which also catches an experiment override that changes a prompt, for example
+`max_parts`) **and** the index it would use has the frozen fingerprint (rulebook PDF, embeddings, retrieval settings, table
+overrides; rebuilding the index after the freeze changes what retrieval returns). Dev-only runs are not affected. `--allow-unfrozen` overrides the refusal; the override is recorded in the run's `config.resolved.json`
 (`prompt_freeze.override_used`), printed as a warning, and listed by `report.py`. `freeze_prompts.py --check` compares the current
-prompts with the freeze, and `--dry-run` reports the status. Refreezing is a deliberate act: do it once, before the test runs
-start, and say so in the report.
+prompts and index with the freeze, and `--dry-run` reports the status. Refreezing is a deliberate act: do it once, before the test
+runs start, and say so in the report.
+
+Order of work before the test runs: finish the table overrides (`data/table_overrides.yaml`) → rebuild the index and compare recall
+(`scripts/build_index.py`, `scripts/recall_check.py --compare ...`) → Haiku rehearsal on the verified seed (dev split) → review →
+`scripts/freeze_prompts.py` (records the rebuilt index) → test runs. Anything that changes the index or a prompt after the freeze
+blocks test runs until it is refrozen on purpose.
 
 ## Saving everything, rescoring instead of re-running
 Every run directory under `runs/` keeps all it needs to recompute its results without calling a model again:
