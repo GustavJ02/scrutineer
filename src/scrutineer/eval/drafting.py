@@ -23,6 +23,8 @@ PARTS = ("A", "T", "CV", "EV", "IN", "S", "D")
 PART_QUOTA = {"A": 7, "T": 22, "CV": 7, "EV": 19, "IN": 7, "S": 8, "D": 10}  # sums to 80
 # tier -> (count, changed slots, cross-part slots, not_specified hunts)
 TIER_PLAN = {1: (12, 4, 0, 0), 2: (20, 6, 0, 2), 3: (28, 8, 12, 3), 4: (20, 6, 8, 3)}
+# Batch 2: a few ordinary questions (tier -> (count, changed, cross-part, hunts)); the rest are chapter-sized hunts.
+B2_ORDINARY_PLAN = {1: (2, 1, 0, 0), 2: (1, 0, 0, 0), 3: (2, 1, 1, 0), 4: (1, 0, 1, 0)}
 _VALUE_RE = re.compile(r"\d+(?:[.,]\d+)?\s?(?:mm|cm|m|s|ms|min|h|kg|g|v|a|kw|kj|mj|n|kn|mpa|pa|bar|°|%|hz|ohm|ω|j|l|cm3|mm2)\b", re.I)
 _MATH_RE = re.compile("[\U0001D400-\U0001D7FF]")
 # Rules whose text is garbled until the table/formula overrides are applied (formulas, stacked fractions).
@@ -77,18 +79,21 @@ def _siblings(con: sqlite3.Connection, rid: str, pool: dict[str, RuleInfo], n: i
     return sib[:n]
 
 
-def build_slots(con: sqlite3.Connection, exclude: set[str], seed: int = 1, prefix: str = "b1") -> list[Slot]:
+def build_slots(con: sqlite3.Connection, exclude: set[str], seed: int = 1, prefix: str = "b1",
+                plan: dict[int, tuple[int, int, int, int]] | None = None) -> list[Slot]:
+    plan = plan or TIER_PLAN
+    total = sum(v[0] for v in plan.values())
     rng = random.Random(seed)
     pool = load_rules(con, exclude)
     numeric = {i for i, r in pool.items() if _VALUE_RE.search(r.text)}
     # slot specs, most constrained first so that they get their pick of the pool
     specs: list[tuple[int, bool, bool, bool]] = []
-    for tier, (n, n_changed, n_cross, n_ns) in TIER_PLAN.items():
+    for tier, (n, n_changed, n_cross, n_ns) in plan.items():
         flags = [(True, False, False)] * n_changed + [(False, True, False)] * n_cross + [(False, False, True)] * n_ns
         flags += [(False, False, False)] * (n - len(flags))
         specs += [(tier, *f) for f in flags]
     specs.sort(key=lambda s: (-(s[1] + s[2]), s[0]))
-    quota = dict(PART_QUOTA)
+    quota = {p: max(1, round(v * total / 80)) for p, v in PART_QUOTA.items()}  # unchanged for the 80-slot default
     taken: set[str] = set()
     slots: list[Slot] = []
     for tier, changed, cross, ns in specs:
@@ -124,6 +129,39 @@ def build_slots(con: sqlite3.Connection, exclude: set[str], seed: int = 1, prefi
         if s.partner:
             ids += _siblings(con, s.partner, pool, 1, rng)
         s.packet = [pool[i] for i in dict.fromkeys(ids)]
+    return slots
+
+
+HUNT_PART_CHAPTERS = {"A": 1, "T": 4, "CV": 1, "EV": 4, "IN": 2, "S": 2, "D": 2}  # 16 chapters
+HUNT_TIERS = (2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4)
+MAX_HUNT_RULES = 40
+
+
+def build_hunt_slots(con: sqlite3.Connection, exclude: set[str], seed: int, prefix: str, first_number: dict[int, int],
+                     part_chapters: dict[str, int] | None = None, tiers: tuple[int, ...] = HUNT_TIERS) -> list[Slot]:
+    """Hunts for a genuine ``not_specified``. A random rule and its siblings rarely contain an ambiguity, so a hunt slot's
+    packet is a whole chapter (up to 40 eligible rules, in rulebook order) that the drafter reads for a real conflict,
+    undefined term, unscoped rule or decision left to the officials. One chapter per slot, never reused. Ids continue the
+    numbering of the ordinary slots (``first_number`` maps tier to the next free number)."""
+    rng = random.Random(seed * 7919 + 1)
+    pool = load_rules(con, exclude)
+    chapters: dict[str, list[RuleInfo]] = defaultdict(list)
+    for r in pool.values():
+        chapters[r.id.split(".")[0]].append(r)
+    wanted = part_chapters or HUNT_PART_CHAPTERS
+    picked: list[tuple[str, list[RuleInfo]]] = []
+    for part, n in wanted.items():
+        big = sorted(c for c, rs in chapters.items() if c.split(" ")[0] == part and len(rs) >= 10)
+        rng.shuffle(big)
+        picked += [(c, chapters[c][:MAX_HUNT_RULES]) for c in big[:n]]
+    tier_list = list(tiers)
+    rng.shuffle(tier_list)
+    slots: list[Slot] = []
+    counter = dict(first_number)
+    for (chapter, rules), tier in zip(picked, tier_list, strict=False):
+        seed_rule = rng.choice(rules)
+        slots.append(Slot(f"{prefix}-t{tier}-{counter.setdefault(tier, 1):02d}", tier, False, False, True, seed_rule.id, None, rules))
+        counter[tier] += 1
     return slots
 
 

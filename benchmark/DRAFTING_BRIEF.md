@@ -49,6 +49,24 @@ scope in the question text, and then give every fact that the rules in that scop
   ceiling, not a quota. A slot with a one-rule packet will usually come back `false`: that is the expected outcome.
   Never invent an ambiguity by leaving a fact out of the scenario; a missing fact is a defect, not a `not_specified`.
 
+## Hunting for a genuine `not_specified` (hunt slots, batch 2)
+A hunt slot's packet is a whole chapter, not a single rule. Read all of it, follow the cross-references with
+`scripts/rule_cli.py`, and look for a place where the rules really do not settle a situation:
+1. **Conflict:** two rules that both apply and point to different outcomes (name both).
+2. **Judgement left to officials:** a requirement worded by degree or discretion (sufficient, adequate, appropriate,
+   reasonable, deemed, as determined by, intent) where the scenario cannot say what the officials would accept.
+3. **Unscoped or undefined term:** a rule with no stated subject, or a word the rulebook never defines, where both
+   readings are defensible *after* you have read the heading, the neighbouring rules and the definitions.
+4. **Explicit gap:** a case the rules themselves say needs an official interpretation (A 3.1.3-3.1.4, A 3.6).
+An ambiguity that a heading, the sentence structure, a neighbouring rule or a definition resolves is **not** an
+ambiguity: the author has already resolved two such cases to a definite verdict. Write the question so that its verdict
+turns on that one point and on nothing else (all other facts stated, all other rules clearly satisfied or irrelevant).
+For `not_specified`, `_notes.risky_reading` is the best argument for a definite verdict (allowed or not_allowed) and
+why it fails. Expect a genuine case in perhaps half of the chapters. If you find none, write a normal question from
+the chapter and set `_notes.ns_found: false`; that is a good outcome, a forced ambiguity is a defect. Choose the
+cleanest ambiguity if you find several; tier 2 = one rule is unclear, tier 3 = rules conflict or must be combined,
+tier 4 = a design scenario that hits it.
+
 ## Hard requirements (the gates in `scripts/check_drafts.py` enforce most of them)
 1. **Complete scenarios.** The question plus scenario must state **every fact the applicable rules depend on**
    (dimensions, materials, fluids, vehicle class, event, ...). **Say it in words, never by implication:** if a rule needs
