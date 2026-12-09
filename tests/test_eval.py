@@ -268,3 +268,25 @@ def test_orchestrator_experiments_default_to_a_concurrency_that_keeps_the_peak_l
     assert peak_simultaneous_calls(over) == 12
     seq = orch.model_copy(update={"overrides": {"system": {"parallel_specialists": False}}, "concurrency": 3})
     assert peak_simultaneous_calls(seq) == 3
+
+
+def test_not_specified_recall_and_over_abstention_are_separate_per_gold_class() -> None:
+    from dataclasses import replace
+
+    from scrutineer.eval.aggregate import metrics_for
+    from scrutineer.eval.metrics import Score
+
+    base = Score(id="x", tier=2, repeat=1, failed=False, format_error=False, api_error=False, stop="submitted", step_limit_forced=False,
+                 verdict_pred="allowed", verdict_gold="allowed", verdict_correct=True, cited=[], has_citation=False, n_hallucinated_ids=0)
+
+    def rec(gold: str, pred: str | None, **kw: object) -> dict:  # type: ignore[type-arg]
+        return replace(base, verdict_gold=gold, verdict_pred=pred, verdict_correct=(gold == pred), **kw).to_dict()  # type: ignore[arg-type]
+
+    recs = [rec("not_specified", "not_specified"), rec("not_specified", "allowed"), rec("not_specified", None, failed=True),  # 1 of 3
+            rec("allowed", "not_specified"), rec("not_allowed", "not_allowed"), rec("allowed", "allowed"), rec("not_allowed", "allowed"),
+            replace(base, tier=1, verdict_gold="not_applicable", verdict_pred="not_applicable").to_dict()]  # tier 1 is in neither
+    m = metrics_for(recs)
+    assert m["not_specified_recall"] == 1 / 3  # a failed answer does not count as saying it
+    assert m["abstention_rate_on_definite"] == 1 / 4  # one of the four definite-gold questions got not_specified
+    assert metrics_for([rec("allowed", "allowed")])["not_specified_recall"] is None  # no such question: undefined, not 0
+    assert metrics_for([rec("not_specified", "not_specified")])["abstention_rate_on_definite"] is None

@@ -93,6 +93,11 @@ verified benchmark labels.
 - `mypy src` must pass (strict); it did not before 2026-12-09, when 33 errors were fixed.
 
 ## Scope of the corpus
+(Evaluation set: `not_specified` appears only as **deferral** questions, where the rulebook itself says the matter is defined in
+the Event Handbook (`batch3.jsonl`); ambiguity-based `not_specified` questions were converted to definite verdicts, since genuine
+ambiguity was too rare and subjective. The seed's five are dev-only and unverified. The models may still answer `not_specified`:
+`not_specified_recall` and `abstention_rate_on_definite` report how well they use it.)
+
 The rules PDF only. FAQs, the Event Handbook and official announcements are excluded. Verdicts: `allowed` means the
 rules explicitly permit it or no rule forbids it and every applicable rule is satisfied; `not_allowed` means a rule or
 an applicable rule's intent (A 3.5.1) forbids it or is violated; `not_specified` means the rules do not settle it

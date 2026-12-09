@@ -106,6 +106,14 @@ python scripts/labeling_triage.py --questions benchmark/questions/batch1.jsonl -
   means redrafting.
 - **`not_specified` is a ceiling, not a quota.** Under the definitions, "no rule mentions it" is `allowed`; a
   `not_specified` needs a named ambiguity, conflict or intent question.
+- **Two kinds of `not_specified`.** Genuine *ambiguity* turned out to be too rare and too subjective to build a class on (batch 1:
+  2 candidates in 8 hunts; batch 2: 2 in 16; the author resolved all of them to a definite verdict), so the evaluation set has none.
+  What it has instead is **deferral questions** (`questions/batch3.jsonl`, ids `b3-t2-<nn>`): the rulebook itself says that a value,
+  deadline, form or procedure is defined in the Event Handbook (rules such as A 5.6.1, S 2.3.3, T 14.2.2, D 10.2.1), and the question
+  asks about a case that only that value decides. The gold verdict is `not_specified`, the gold rule is the deferral rule, and it is
+  checkable by reading one rule. They test whether a setup says "the rules do not give this" or invents an answer.
+  Reports show `not_specified_recall` (how often a setup says so on these) and `abstention_rate_on_definite` (how often it says so
+  when the rules do decide the question).
 - Drafts stay `claude_draft` / `draft`; only you verify. The Fable labels and your own labels are the independent check.
 
 ## Scope

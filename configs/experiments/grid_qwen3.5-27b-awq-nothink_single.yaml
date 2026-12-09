@@ -5,7 +5,7 @@ setup: single
 model: qwen3.5-27b-awq-nothink
 system: single
 retrieval: default
-benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl]
+benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl, benchmark/questions/batch3.jsonl]
 statuses: [verified]
 repeats: 2
 concurrency: 4

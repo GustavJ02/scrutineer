@@ -147,6 +147,8 @@ MAIN_COLUMNS: list[tuple[str, str, str]] = [  # (header, metric key | special, f
     ("Strict R", "strict_recall", "frac"),
     ("Lenient P", "lenient_precision", "frac"),
     ("Lenient R", "lenient_recall", "frac"),
+    ("NS recall", "not_specified_recall", "frac"),
+    ("Over-abstain", "abstention_rate_on_definite", "pct"),
     ("Format err.", "format_error_rate", "pct"),
     ("Invalid submit", "invalid_submit_rate", "pct"),
     ("Tokens / q", "tokens", "int"),

@@ -122,6 +122,12 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
         "verdict_accuracy": _rate(judged, lambda r: r["verdict_correct"]),  # tiers 2-4, failures count as wrong
         "verdict_accuracy_excl_failed": _rate([r for r in judged if not r["failed"]], lambda r: r["verdict_correct"]),
         "tier1_not_applicable_rate": _rate(tier1, lambda r: r["verdict_correct"]),
+        # The rules sometimes defer a value or procedure to the Event Handbook (outside the corpus); the gold verdict of those
+        # questions is not_specified. Recall: how often a setup says so. Over-abstention: how often it says so when the
+        # rules do decide the question. Failures count as not saying it.
+        "not_specified_recall": _rate([r for r in judged if r.get("verdict_gold") == "not_specified"], lambda r: bool(r["verdict_correct"])),
+        "abstention_rate_on_definite": _rate([r for r in judged if r.get("verdict_gold") in ("allowed", "not_allowed")],
+                                             lambda r: r.get("verdict_pred") == "not_specified"),
         "tier1_exact_match": _rate(tier1, lambda r: bool(r["em"])),
         "tier1_contains": _rate(tier1, lambda r: bool(r["contains"])),
         "format_error_rate": _rate(recs, lambda r: r["format_error"]),
@@ -196,7 +202,8 @@ def summarise(records: list[Record], pricing_verified: bool) -> dict[str, Any]:
 
 
 PRIMARY_ROWS = [
-    "verdict_accuracy", "verdict_accuracy_excl_failed", "format_error_rate", "api_error_rate",
+    "verdict_accuracy", "verdict_accuracy_excl_failed", "not_specified_recall", "abstention_rate_on_definite",
+    "format_error_rate", "api_error_rate",
     "step_limit_forced_rate", "invalid_submit_rate", "invalid_submits_per_q", "citation_rate", "strict_precision", "strict_recall", "lenient_precision",
     "lenient_recall", "hallucinated_id_rate", "static_recall@5", "static_recall@10", "static_recall@20",
     "trajectory_recall", "tier1_exact_match", "tier1_contains", "tier1_not_applicable_rate",
