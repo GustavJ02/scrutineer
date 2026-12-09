@@ -11,9 +11,13 @@ University) course project.
 | `closed_book` | model answers with no retrieval (memorized knowledge) |
 | `single` | one tool-using agent with `search_rules`, `get_rule`, `follow_refs` |
 | `single_verifier` | `single` plus a verifier that checks the answer and cited rules against rule text |
-| `orchestrator` | routes to specialist agents, one per rulebook part (T, EV, IN, ...) and combines answers |
+| `single_orchestrator` | routes to specialist agents, one per rulebook part (T, EV, IN, ...) and combines answers |
+| `single_high_effort` | compute control for Claude: the plain `single` agent with the model's `effort` raised to `high` (config only) |
+| `single_self_consistency` | compute control for local models: `single` run k = 3 times, majority vote on the verdict (tier-1: on the normalised short answer) |
 
-Status: phase 1 (rulebook index, `closed_book`, `single`, `single_verifier`, `single_orchestrator`, Anthropic, eval runner, 20 draft seed questions). Local models are not built yet.
+Status: all setups, the Anthropic and the local (vLLM / llama.cpp / Ollama) adapters, the eval runner, the report script
+and the full experiment grid (`configs/grid.yaml`) are built. No grid experiment has been run yet: the benchmark labels
+are being verified first.
 
 ## The rulebook is not included
 The rulebook text is copyrighted and is **never committed**. Download **FS_Rules_2027_v1.1.pdf** from the
@@ -27,9 +31,79 @@ uv venv && source .venv/bin/activate
 uv pip install -e ".[embed,dev]"
 cp .env.example .env        # add ANTHROPIC_API_KEY
 python scripts/build_index.py
+python scripts/run_experiment.py configs/experiments/<name>.yaml --dry-run   # plan + token/cost/runtime estimate, no calls
 python scripts/run_experiment.py configs/experiments/<name>.yaml
 python scripts/analyze.py runs/<run_id>
+python scripts/report.py runs/<run_a> runs/<run_b> ...                        # tables, LaTeX, figure, failure export
 ```
+
+## The experiment grid
+`configs/grid.yaml` is the one place that defines the study; `python scripts/make_grid.py` writes one experiment config per
+cell to `configs/experiments/grid_<model>_<setup>.yaml` (committed; a test fails when they are out of date). The benchmark
+list is set once, and only `verified` questions run.
+
+| model | setups | compute control |
+|---|---|---|
+| `claude-sonnet-5-5`, `claude-haiku-5-5` (API) | closed_book, single, single_verifier, single_orchestrator, single_high_effort | single_high_effort |
+| `qwen3.5-27b-think`, `qwen3.5-27b-nothink` (local, one checkpoint, thinking switched per request) | closed_book, single, single_verifier, single_orchestrator, single_self_consistency | self-consistency |
+| `qwen3.5-9b-think` (local, small) | same | self-consistency |
+
+Three repeats per cell. Claude cannot be set to temperature 0 (the API rejects it), local models use the sampling their
+authors recommend (not temperature 0), so repeats differ in both cases. `--dry-run` prints, per cell, the runs, the
+expected input/output tokens and LLM calls, the cost (API, from the config prices, **unverified**) or the runtime (local),
+and warns when the estimate exceeds the cell's `budget_usd`. The token profile comes from *measured* Haiku runs
+(`configs/estimates.yaml`, regenerate with `scripts/make_estimates.py`), so it is a proxy for other models: Sonnet's tokens
+may differ, and the local decode/prefill speeds and the output-token multiplier in the model configs are unmeasured guesses
+until the first local smoke run.
+
+## Local models
+`llm/openai_compat.py` talks to **vLLM** and **llama.cpp** (`/v1/chat/completions`) and to **Ollama** (its native
+`/api/chat`, because the OpenAI-compatible endpoint cannot set the context size or switch thinking off; checked on Ollama
+0.40.4). No SDK, standard library only. Per model config: `server`, `base_url` (override with `base_url_env`, so no host
+name is committed), an explicit `context_window`, `thinking` (true/false/unset), `sampling`, `extra_body`.
+
+- **Context guard.** The context window is never guessed. Before every call the prompt is estimated (characters per token,
+  tightened from the counts the server reports) and the call is refused when prompt + `max_tokens` cannot fit; vLLM's own
+  400 for an over-long prompt is reported the same way. Ollama truncates an over-long prompt silently, so only the estimate
+  can keep that out of a run. A refused call ends the question with an error (counted in `api_error_rate`), never with a
+  quietly degraded answer.
+- **Thinking.** vLLM / llama.cpp: `chat_template_kwargs.enable_thinking` (key configurable); Ollama: `think`. Reasoning text is
+  logged in the trace and never sent back. `output_tokens` is the server's completion count, which includes thinking.
+- **Models.** Qwen3.5-27B (dense) serves both thinking modes from one checkpoint; Qwen3.5-9B is the small model of the
+  same family. Alternative with a much lower decode cost: Qwen3.5-35B-A3B (MoE, 3B active; no official quantisation).
+  The sampling values are those on the model cards (checked 2026-12), including `presence_penalty` 1.5, which should be
+  checked on the first smoke run against JSON tool-call damage.
+
+Setup on the GPU machine (32 GB; commands only, nothing is downloaded by the repo). The official `Qwen/Qwen3.5-27B-FP8` has
+about 28 GB of weights, too large next to a KV cache, so a 4-bit AWQ build is used (community-made, not official: note it in
+the report and pin its revision):
+```bash
+python -m venv vllm-env && source vllm-env/bin/activate && pip install vllm      # a release with Qwen3.5 support
+hf download QuantTrio/Qwen3.5-27B-AWQ                                              # 4-bit AWQ, roughly 15-17 GB
+vllm serve QuantTrio/Qwen3.5-27B-AWQ --served-model-name qwen3.5-27b --port 8000 --max-model-len 32768 \
+    --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder --gpu-memory-utilization 0.92
+# the small model (stop the 27B server first, or use another port):
+vllm serve Qwen/Qwen3.5-9B --served-model-name qwen3.5-9b --port 8000 --max-model-len 32768 \
+    --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
+```
+`--max-model-len` must equal `context_window` in the model config (the adapter checks it against the server). On the machine
+that runs the experiments, put the server address in `.env` (gitignored) and smoke-test before any run:
+```bash
+echo 'SCRUTINEER_LOCAL_BASE_URL=http://<gpu-host>:8000/v1' >> .env     # or an ssh tunnel: ssh -L 8000:localhost:8000 <gpu-host>
+python scripts/ask.py "Minimum wall thickness of the main hoop, steel tubing?" --model qwen3.5-27b-think --system single
+python scripts/run_experiment.py configs/experiments/grid_qwen3.5-27b-think_single.yaml --limit 3 --repeats 1
+```
+llama.cpp (`llama-server -m <gguf> --jinja -c 32768 --port 8000`, `server: llama_cpp` via an override) and Ollama are supported by
+the adapter but only the Ollama path has been run (qwen3:4b / qwen3.5:9b on a 4 GB laptop GPU, for plumbing only).
+
+## Report
+`python scripts/report.py runs/<run> ... [--latest]` writes to `report/` (gitignored: the failure export contains model
+answers): `main_table.{md,tex}` (verdict accuracy with and without format errors, tier-1 exact match, rule-ID precision and
+recall strict and lenient, format-error and invalid-submit rates, tokens per question, latency; mean ± std over repeats),
+`tier_table.{md,tex}`, `accuracy_vs_tokens.{png,pdf}` (one panel per model; colour marks the role, setups under study versus
+compute-matched baselines, and marker shape plus a direct label mark the setup) and `failures.csv`: every wrong answer with
+question, gold, answer, standalone versus trajectory recall, the verifier / orchestrator / self-consistency log where
+relevant, and an empty `failure_category` column to annotate by hand. Needs `pip install -e ".[report]"` (matplotlib).
 
 ## Design
 - Rules are stored in SQLite (`data/rulebook.db`): one row per rule with hierarchy, cross-references and
@@ -92,6 +166,17 @@ python scripts/analyze.py runs/<run_id>
   reports (input and output, thinking included); effort does not match compute exactly, so match on measured tokens.
 - **Answer channel.** Every setup ends with `submit_answer(verdict, answer, short_answer, cited_rule_ids)`;
   `short_answer` is the bare value with its unit for lookup questions and is what tier-1 exact match scores.
+- **Self-consistency.** `single_self_consistency` runs the `single` agent k times (default 3, concurrently) and votes: first
+  on the verdict, then, if `not_applicable` wins, on the normalised `short_answer` (the vote never sees the tier). Failed
+  samples do not vote; a tie goes to the earliest tied sample and is logged. Citations and retrieved rules come from the
+  chosen sample, tokens are summed over all samples. Metrics: `sc_agreement` (share of voting samples on the winning
+  answer), `sc_verdict_agreement`, `sc_unanimous_rate`, `sc_tie_rate`, `sc_failed_sample_rate`.
+- **Own-part citation share.** For each specialist, the share of its cited rules that lie in its own part
+  (`specialist_own_part_share`, pooled over specialists; undefined for a specialist that found nothing or cited nothing):
+  a needless-routing signal that also catches a specialist that found something, but elsewhere.
+- **Invalid submissions.** A submission that fails validation is explained to the model once (`invalid_submits`, summed over
+  every agent of a setup; `invalid_submit_rate` per setup). A step-limit stop keeps the tool list unchanged and tells the
+  model to submit: Anthropic rejects replayed thinking blocks when the tool list changes.
 - A run is fully described by one experiment config; full traces go to `runs/` (gitignored).
 - Metrics: verdict accuracy, rule-ID precision/recall (strict/lenient), retrieval recall@k, tier-1 exact match
   (normalised `short_answer`; contains-match is secondary),
