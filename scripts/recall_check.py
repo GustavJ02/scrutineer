@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone retrieval recall@k on a question file, before/after an index change.
+"""Standalone retrieval recall@k on the question files (default: all four), before/after an index change.
 
     python scripts/recall_check.py --save data/recall_before.json        # record
     python scripts/recall_check.py --compare data/recall_before.json     # compare the current index with it
@@ -26,14 +26,15 @@ KS = ("5", "10", "20")
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--questions", type=Path, default=ROOT / "benchmark" / "questions" / "seed.jsonl")
+    ap.add_argument("--questions", type=Path, nargs="+",
+                    default=[ROOT / "benchmark" / "questions" / f"{n}.jsonl" for n in ("seed", "batch1", "batch2", "batch3")])
     ap.add_argument("--save", type=Path)
     ap.add_argument("--compare", type=Path)
     a = ap.parse_args()
     settings = RetrievalSettings(**load_named("retrieval", "default"))
     index = RuleIndex(ROOT / "data" / "rulebook.db", E5Embedder(settings), settings)
     now: dict[str, dict[str, float]] = {}
-    for q in load_questions([a.questions]):
+    for q in load_questions(a.questions):
         if q.gold_rule_ids:
             r = index.recall_at(q.question + (" " + q.scenario if q.scenario else ""), q.gold_rule_ids, (5, 10, 20))
             now[q.id] = {str(k): v for k, v in r.items()}
