@@ -62,6 +62,7 @@ class Score:
     cited: list[str]
     has_citation: bool
     n_hallucinated_ids: int
+    split: str | None = None  # dev | test, from the question
     strict_precision: float | None = None
     strict_recall: float | None = None
     lenient_precision: float | None = None
@@ -203,6 +204,7 @@ def score_run(
         llm_calls=run.n_calls, tool_rounds=run.tool_rounds, invalid_submits=run.invalid_submits, latency_s=wall_s, llm_latency_s=run.llm_latency_s,
         cost_usd=run.usage.cost_usd(pricing), models=sorted(set(run.models)),
     )
+    s.split = q.effective_split
     for k, v in id_match(cited, q.gold_rule_ids).items():
         setattr(s, k, v)
     for name, u in (result.agent_usage or {"agent": run.usage}).items():

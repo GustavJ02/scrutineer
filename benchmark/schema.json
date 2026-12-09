@@ -228,6 +228,22 @@
       ],
       "title": "Status",
       "type": "string"
+    },
+    "split": {
+      "anyOf": [
+        {
+          "enum": [
+            "dev",
+            "test"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Split"
     }
   },
   "required": [

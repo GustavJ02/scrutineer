@@ -3,8 +3,9 @@
 
     python scripts/report.py runs/<run> [runs/<run> ...] [--latest] [--out report]
 
-Outputs in ``report/`` (gitignored: the failure export contains model answers): main_table.{md,tex}, tier_table.{md,tex},
-accuracy_vs_tokens.{png,pdf}, failures.csv (every wrong answer, with an empty ``failure_category`` column to annotate).
+Outputs in ``report/`` (gitignored: the failure export contains model answers): main_table.{md,tex}, tier_table.{md,tex} and
+accuracy_vs_tokens.{png,pdf} on the TEST split only, dev_vs_test.{md,tex} (dev = seed questions), failures.csv (every wrong
+answer of both splits, with an empty ``failure_category`` column to annotate).
 Two runs of one (model, setup) cell are an error unless --latest picks the newest.
 """
 
@@ -14,7 +15,7 @@ import argparse
 from pathlib import Path
 
 from scrutineer.config import ROOT
-from scrutineer.eval.report import build_report, pick_runs
+from scrutineer.eval.report import build_report, only_split, pick_runs, unsplit_count
 
 
 def main() -> None:
@@ -27,6 +28,10 @@ def main() -> None:
     runs = pick_runs(a.runs, latest=a.latest)
     written = build_report(runs, a.out, figures=not a.no_figures)
     print(f"{len(runs)} runs ({len({r.model for r in runs})} models) -> {a.out}")
+    if n := unsplit_count(runs):
+        print(f"WARNING: {n} records have no split (question not found in the benchmark); they are in neither table")
+    if not any(r.records for r in only_split(runs, "test")):
+        print("WARNING: no test-split records in these runs, so the main table and the figure are empty")
     for name, p in written.items():
         print(f"  {name}: {p}")
     print("\n" + (a.out / "main_table.md").read_text())

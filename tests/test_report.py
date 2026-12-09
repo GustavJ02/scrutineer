@@ -22,7 +22,7 @@ from scrutineer.eval.report import (
     tier_table,
 )
 
-BASE = Score(id="q", tier=2, repeat=1, failed=False, format_error=False, api_error=False, stop="submitted", step_limit_forced=False,
+BASE = Score(id="q", tier=2, repeat=1, split="test", failed=False, format_error=False, api_error=False, stop="submitted", step_limit_forced=False,
              verdict_pred="allowed", verdict_gold="allowed", verdict_correct=True, cited=["A 1.1.1"], has_citation=True,
              n_hallucinated_ids=0, strict_precision=1.0, strict_recall=1.0, lenient_precision=1.0, lenient_recall=1.0,
              input_tokens=1000, output_tokens=100, latency_s=2.0, static_recall={"5": 1.0, "10": 1.0, "20": 1.0})

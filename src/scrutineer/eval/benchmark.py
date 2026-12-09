@@ -9,9 +9,9 @@ import argparse
 import json
 import sqlite3
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, PrivateAttr, field_validator, model_serializer, model_validator
 
 from ..rulebook.ids import normalize_rule_id
 from ..rulebook.store import changed_versions
@@ -58,6 +58,23 @@ class Question(BaseModel):
     source: Literal["claude_draft", "author"]
     labels: list[Label] = []
     status: Literal["draft", "verified"] = "draft"
+    # dev = used while building the system (prompts, definitions, retrieval were tuned looking at it); test = the evaluation
+    # set. Normally absent in the file: the loader derives it from the file name (every question in seed.jsonl is dev,
+    # everything else test) and ``effective_split`` returns it. It is never written back by the tools that rewrite
+    # question files; an explicit value in a file wins.
+    split: Literal["dev", "test"] | None = None
+    _file_split: Literal["dev", "test"] | None = PrivateAttr(default=None)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_split(self, handler: Any) -> dict[str, Any]:
+        out: dict[str, Any] = handler(self)
+        if out.get("split") is None:  # rewriting a question file must not add `"split": null` to every line
+            out.pop("split", None)
+        return out
+
+    @property
+    def effective_split(self) -> Literal["dev", "test"]:
+        return self.split or self._file_split or "test"
 
     @field_validator("gold_rule_ids")
     @classmethod
@@ -75,15 +92,24 @@ class Question(BaseModel):
         return self
 
 
+DEV_FILES = {"seed.jsonl"}
+
+
+def split_for_path(path: Path) -> Literal["dev", "test"]:
+    return "dev" if path.name in DEV_FILES else "test"
+
+
 def load_questions(paths: list[Path]) -> list[Question]:
     out: list[Question] = []
     for p in paths:
         for n, line in enumerate(p.read_text().splitlines(), 1):
             if line.strip():
                 try:
-                    out.append(Question.model_validate_json(line))
+                    q = Question.model_validate_json(line)
                 except ValueError as e:
                     raise ValueError(f"{p}:{n}: {e}") from e
+                q._file_split = split_for_path(p)
+                out.append(q)
     ids = [q.id for q in out]
     dupes = {i for i in ids if ids.count(i) > 1}
     if dupes:

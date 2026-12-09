@@ -1,5 +1,10 @@
 """Tables, LaTeX and the failure export for the written report, built from finished runs under ``runs/``.
 
+The main tables and the figure use the **test split only** (the dev split, the seed questions, was looked at while the
+system was built); ``dev_vs_test`` shows both side by side. A record without a split (a run from before the field existed)
+gets it from the benchmark file named in the run's config; if the question cannot be found it has no split and is left
+out of both, and the report says how many.
+
 Everything here is recomputed from ``results.jsonl`` / ``traces.jsonl`` / ``config.resolved.json`` of each run, so
 metric changes apply to old runs too. A *cell* of the grid is (model, setup): the model is the model config's name,
 the setup is the experiment's ``setup`` label (or, for older configs, inferred: ``single`` with effort ``high`` is
@@ -51,8 +56,29 @@ def load_run(path: Path) -> RunData:
     cfg = json.loads((path / "config.resolved.json").read_text())
     records = [json.loads(line) for line in (path / "results.jsonl").read_text().splitlines() if line.strip()]
     run = RunData(path, cfg, records, str(cfg["model"]["name"]), infer_setup(cfg))
+    if any(r.get("split") is None for r in records):
+        splits = {qid: q.effective_split for qid, q in _questions(run).items()}
+        for r in records:
+            if r.get("split") is None:
+                r["split"] = splits.get(r["id"])
     run.summary = summarise(records, bool(cfg["model"].get("pricing_verified")))
     return run
+
+
+def restrict(run: RunData, split: str) -> RunData | None:
+    """The run with only the records of one split (summary recomputed), or None if it has none."""
+    recs = [r for r in run.records if r.get("split") == split]
+    if not recs:
+        return None
+    return RunData(run.path, run.config, recs, run.model, run.setup, summarise(recs, bool(run.config["model"].get("pricing_verified"))))
+
+
+def only_split(runs: list[RunData], split: str) -> list[RunData]:
+    return [r2 for r in runs if (r2 := restrict(r, split)) is not None]
+
+
+def unsplit_count(runs: list[RunData]) -> int:
+    return sum(1 for r in runs for rec in r.records if rec.get("split") is None)
 
 
 def pick_runs(paths: list[Path], latest: bool = False) -> list[RunData]:
@@ -152,9 +178,29 @@ def _table(runs: list[RunData], headers: list[str], cells: list[list[str]], late
     return "\n".join(lines) + "\n"
 
 
+def _n_questions(run: RunData | None) -> str:
+    return str(len({rec["id"] for rec in run.records})) if run else "0"
+
+
+def dev_vs_test_table(runs: list[RunData], latex: bool = False) -> str:
+    """Per cell: the same metrics on the dev split (seed) and the test split. A large gap means the system was tuned to dev."""
+    headers = ["n dev", "n test", "Acc. dev", "Acc. test", "T1 EM dev", "T1 EM test", "Tokens/q dev", "Tokens/q test"]
+    cells = []
+    for r in runs:
+        d, t = restrict(r, "dev"), restrict(r, "test")
+        row = [_n_questions(d), _n_questions(t)]
+        for key, kind in (("verdict_accuracy", "frac"), ("tier1_exact_match", "frac"), ("tokens", "int")):
+            for part in (d, t):  # dev then test, matching the headers
+                row.append(fmt(*_value(part, key), kind, latex) if part else "n/a")
+        cells.append(row)
+    cap = ("The same system on the dev split (the seed questions, used while the system was built) and on the test split. "
+           "Accuracy is verdict accuracy for tiers 2--4, T1 EM the tier-1 exact match; mean $\\pm$ standard deviation over repeats.")
+    return _table(runs, headers, cells, latex, cap, "tab:devtest")
+
+
 def main_table(runs: list[RunData], latex: bool = False) -> str:
     cells = [[fmt(*_value(r, key), kind, latex) for _, key, kind in MAIN_COLUMNS] for r in runs]
-    cap = ("Verdict accuracy (tiers 2--4, format errors counted as wrong), the same excluding format errors, tier-1 exact match, "
+    cap = ("Test split. Verdict accuracy (tiers 2--4, format errors counted as wrong), the same excluding format errors, tier-1 exact match, "
            "rule-ID precision/recall (strict and lenient), format-error and invalid-submit rates, tokens per question "
            "(input + output, including thinking) and latency. Mean $\\pm$ standard deviation over repeats.")
     return _table(runs, [h for h, _, _ in MAIN_COLUMNS], cells, latex, cap, "tab:main")
@@ -166,13 +212,13 @@ def tier_table(runs: list[RunData], latex: bool = False) -> str:
     for r in runs:
         cells.append([fmt(*_cell(r, "tier1_exact_match", "1"), "frac", latex)]
                      + [fmt(*_cell(r, "verdict_accuracy", t), "frac", latex) for t in ("2", "3", "4")])
-    cap = "Per-tier results: tier-1 exact match and verdict accuracy for tiers 2--4 (format errors counted as wrong)."
+    cap = "Test split. Per-tier results: tier-1 exact match and verdict accuracy for tiers 2--4 (format errors counted as wrong)."
     return _table(runs, headers, cells, latex, cap, "tab:tiers")
 
 
 # -- failure export -------------------------------------------------------------------------------------------------
 FAILURE_COLUMNS = [
-    "model", "setup", "run_id", "repeat", "question_id", "tier", "failure_kind", "question", "scenario", "gold_verdict",
+    "model", "setup", "run_id", "repeat", "question_id", "split", "tier", "failure_kind", "question", "scenario", "gold_verdict",
     "gold_answer", "gold_rule_ids", "predicted_verdict", "short_answer", "answer", "cited_rule_ids", "stop", "format_error",
     "api_error", "step_limit_forced", "static_recall@10", "trajectory_recall", "n_hallucinated_ids",
     "verifier_decision", "verifier_reason", "verdict_initial", "verdict_changed",
@@ -222,7 +268,7 @@ def failure_rows(run: RunData) -> list[dict[str, Any]]:
         spec = {p: (v["answer"] or {}).get("verdict") for p, v in (orch.get("specialists") or {}).items()}
         rows.append({
             "model": run.model, "setup": run.setup, "run_id": run.run_id, "repeat": rec["repeat"], "question_id": rec["id"],
-            "tier": rec["tier"], "failure_kind": kind, "question": q.question if q else "", "scenario": (q.scenario or "") if q else "",
+            "split": rec.get("split") or "", "tier": rec["tier"], "failure_kind": kind, "question": q.question if q else "", "scenario": (q.scenario or "") if q else "",
             "gold_verdict": rec["verdict_gold"], "gold_answer": q.gold_answer if q else "",
             "gold_rule_ids": "; ".join(q.gold_rule_ids) if q else "", "predicted_verdict": rec.get("verdict_pred") or "",
             "short_answer": ans.get("short_answer", ""), "answer": ans.get("answer", ""),
@@ -260,9 +306,11 @@ def write_failures(runs: list[RunData], path: Path) -> int:
 def build_report(runs: list[RunData], out: Path, figures: bool = True) -> dict[str, Path]:
     """Write the tables (markdown and LaTeX), the failure CSV and the figure into ``out``."""
     out.mkdir(parents=True, exist_ok=True)
+    test = only_split(runs, "test")  # the main results: the evaluation split only
     files = {
-        "main_table.md": main_table(runs), "main_table.tex": main_table(runs, latex=True),
-        "tier_table.md": tier_table(runs), "tier_table.tex": tier_table(runs, latex=True),
+        "main_table.md": main_table(test), "main_table.tex": main_table(test, latex=True),
+        "tier_table.md": tier_table(test), "tier_table.tex": tier_table(test, latex=True),
+        "dev_vs_test.md": dev_vs_test_table(runs), "dev_vs_test.tex": dev_vs_test_table(runs, latex=True),
     }
     written = {}
     for name, text in files.items():
@@ -273,6 +321,6 @@ def build_report(runs: list[RunData], out: Path, figures: bool = True) -> dict[s
     if figures:
         from .figures import accuracy_vs_tokens
 
-        for p in accuracy_vs_tokens(runs, out / "accuracy_vs_tokens"):
+        for p in accuracy_vs_tokens(test, out / "accuracy_vs_tokens") if test else []:
             written[p.name] = p
     return written
