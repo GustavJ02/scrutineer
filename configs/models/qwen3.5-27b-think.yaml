@@ -1,0 +1,22 @@
+# Qwen3.5-27B (dense), 4-bit AWQ on one 32 GB GPU, served by vLLM (setup commands in README.md, "Local models").
+# Sampling = the Qwen authors' recommended general-task values for thinking mode (model card, checked 2026-12). Local
+# models do NOT use temperature 0, so the 3 repeats differ. No seed is sent.
+# presence_penalty 1.5 is part of that recommendation; check on the first smoke run that it does not damage JSON tool calls.
+name: qwen3.5-27b-think
+provider: openai_compat
+server: vllm
+model_id: qwen3.5-27b                  # the --served-model-name of the vLLM server
+base_url: http://localhost:8000/v1   # the GPU machine's address goes into $SCRUTINEER_LOCAL_BASE_URL (.env), not into the repo
+base_url_env: SCRUTINEER_LOCAL_BASE_URL
+api_key_env: null
+context_window: 32768                # must equal the server's --max-model-len; checked against the server before the first call
+max_tokens: 12000                     # one reply, thinking included; prompt + max_tokens is checked against context_window
+thinking: true                    # chat_template_kwargs.enable_thinking, switched per request
+thinking_kwarg: enable_thinking
+sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalty: 1.5, repetition_penalty: 1.0}
+timeout_s: 1800
+# --dry-run runtime estimate only. UNMEASURED guesses for a single stream on one 32 GB GPU; replace with measured values
+# (tokens/s from the first smoke run). The output multiplier scales the Haiku-measured output tokens (thinking models write more).
+est_output_tok_s: 55
+est_prefill_tok_s: 2500
+est_output_multiplier: 2.0
