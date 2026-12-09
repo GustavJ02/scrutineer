@@ -42,14 +42,22 @@ python scripts/report.py runs/<run_a> runs/<run_b> ...                        # 
 cell to `configs/experiments/grid_<model>_<setup>.yaml` (committed; a test fails when they are out of date). The benchmark
 list is set once, and only `verified` questions run.
 
-| model | setups | compute control |
-|---|---|---|
-| `claude-sonnet-5-5`, `claude-haiku-5-5` (API) | closed_book, single, single_verifier, single_orchestrator, single_high_effort | single_high_effort |
-| `qwen3.5-27b-think`, `qwen3.5-27b-nothink` (local, one checkpoint, thinking switched per request) | closed_book, single, single_verifier, single_orchestrator, single_self_consistency | self-consistency |
-| `qwen3.5-9b-think` (local, small) | same | self-consistency |
+| model | setups | repeats | compute control |
+|---|---|---|---|
+| `claude-sonnet-5-5`, `claude-haiku-5-5` (API) | closed_book, single, single_verifier, single_orchestrator, single_high_effort | 3 | single_high_effort |
+| `qwen3.5-27b-awq-think`, `qwen3.5-27b-awq-nothink` (local, one checkpoint, thinking switched per request) | **first pass:** closed_book, single, single_verifier; **second pass:** single_orchestrator, single_self_consistency | 2 | self-consistency |
+| `qwen3.5-9b-awq-think` (local, small, thinking on) | same | 2 | self-consistency |
 
-Three repeats per cell. Claude cannot be set to temperature 0 (the API rejects it), local models use the sampling their
-authors recommend (not temperature 0), so repeats differ in both cases. `--dry-run` prints, per cell, the runs, the
+The local grid runs in two passes (`stage: first` / `second` in the generated configs). Both passes use 2 repeats so that
+every local cell has the same n; a later extra repeat would be a separate run that the report cannot merge into a cell.
+`python scripts/grid_plan.py [--stage first]` totals each pass. Claude cannot be set to temperature 0 (the API rejects it),
+local models use the sampling their authors recommend (not temperature 0), so repeats differ in both cases.
+
+**Dev and test split.** `split` is a question field: `dev` = the seed questions (the system's prompts, verdict definitions
+and retrieval were tuned while looking at them), `test` = everything else. It is derived from the file (`seed.jsonl` is dev)
+unless a question states it, and is never written into question files by the tools. `report.py` shows the **test split
+only** in the main table, the per-tier table and the figure, plus `dev_vs_test` (the same metrics on both, a large gap means
+tuning to dev). Seed questions only run once they are `verified`. `--dry-run` prints, per cell, the runs, the
 expected input/output tokens and LLM calls, the cost (API, from the config prices, **unverified**) or the runtime (local),
 and warns when the estimate exceeds the cell's `budget_usd`. The token profile comes from *measured* Haiku runs
 (`configs/estimates.yaml`, regenerate with `scripts/make_estimates.py`), so it is a proxy for other models: Sonnet's tokens
@@ -70,21 +78,33 @@ name is committed), an explicit `context_window`, `thinking` (true/false/unset),
 - **Thinking.** vLLM / llama.cpp: `chat_template_kwargs.enable_thinking` (key configurable); Ollama: `think`. Reasoning text is
   logged in the trace and never sent back. `output_tokens` is the server's completion count, which includes thinking.
 - **Models.** Qwen3.5-27B (dense) serves both thinking modes from one checkpoint; Qwen3.5-9B is the small model of the
-  same family. Alternative with a much lower decode cost: Qwen3.5-35B-A3B (MoE, 3B active; no official quantisation).
-  The sampling values are those on the model cards (checked 2026-12), including `presence_penalty` 1.5, which should be
-  checked on the first smoke run against JSON tool-call damage.
+  same family. **Both are the same kind of build, QuantTrio's 4-bit AWQ**, so the size comparison is not confounded by the
+  quantisation (these are community builds, not official Qwen releases: say so in the report). The model configs record the
+  exact checkpoint, its commit sha and the quantisation (`checkpoint`, `checkpoint_revision`, `quantization`), and they are
+  part of the run's config hash:
+
+  | config | checkpoint | revision | Hub size |
+  |---|---|---|---|
+  | `qwen3.5-27b-awq-think`, `qwen3.5-27b-awq-nothink` | `QuantTrio/Qwen3.5-27B-AWQ` | `56f41874389615226dcd849ded92261a0286ff59` | 21.9 GB |
+  | `qwen3.5-9b-awq-think` | `QuantTrio/Qwen3.5-9B-AWQ` | `938f8e3ef86c9d1e9bec3705e149694c172592f1` | 12.4 GB |
+
+  (revisions and sizes from the Hugging Face API, 2026-12). Alternative with a much lower decode cost: Qwen3.5-35B-A3B (MoE,
+  3B active; no official quantisation). The sampling values are those on the model cards (checked 2026-12), including
+  `presence_penalty` 1.5, which should be checked on the first smoke run against JSON tool-call damage.
 
 Setup on the GPU machine (32 GB; commands only, nothing is downloaded by the repo). The official `Qwen/Qwen3.5-27B-FP8` has
-about 28 GB of weights, too large next to a KV cache, so a 4-bit AWQ build is used (community-made, not official: note it in
-the report and pin its revision):
+about 28 GB of weights, too large next to a KV cache. The 27B AWQ is still **21.9 GB on the Hub, which leaves little room on
+a 32 GB card**: if vLLM runs out of KV-cache memory at 64k context and 4 concurrent questions, lower `concurrency` in
+`configs/grid.yaml` first, then try `--kv-cache-dtype fp8`, then the window (keeping `context_window` equal):
 ```bash
 python -m venv vllm-env && source vllm-env/bin/activate && pip install vllm      # a release with Qwen3.5 support
-hf download QuantTrio/Qwen3.5-27B-AWQ                                              # 4-bit AWQ, roughly 15-17 GB
-vllm serve QuantTrio/Qwen3.5-27B-AWQ --served-model-name qwen3.5-27b --port 8000 --max-model-len 65536 \
-    --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder --gpu-memory-utilization 0.92
+hf download QuantTrio/Qwen3.5-27B-AWQ --revision 56f41874389615226dcd849ded92261a0286ff59
+vllm serve QuantTrio/Qwen3.5-27B-AWQ --revision 56f41874389615226dcd849ded92261a0286ff59 --served-model-name qwen3.5-27b \
+    --port 8000 --max-model-len 65536 --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder \
+    --gpu-memory-utilization 0.92
 # the small model (stop the 27B server first, or use another port):
-vllm serve Qwen/Qwen3.5-9B --served-model-name qwen3.5-9b --port 8000 --max-model-len 65536 \
-    --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
+vllm serve QuantTrio/Qwen3.5-9B-AWQ --revision 938f8e3ef86c9d1e9bec3705e149694c172592f1 --served-model-name qwen3.5-9b \
+    --port 8000 --max-model-len 65536 --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
 ```
 `--max-model-len` must equal `context_window` in the model config (the adapter checks it against the server). 64k because the largest agent prompt measured so far is ~26k tokens (Claude's tokenizer; Qwen's will differ) and
 thinking mode reserves 12k for output; if the 27B does not fit with that window and the KV cache for 4 concurrent
@@ -92,20 +112,21 @@ questions, lower `concurrency` in `configs/grid.yaml` first, then the window (an
 that runs the experiments, put the server address in `.env` (gitignored) and smoke-test before any run:
 ```bash
 echo 'SCRUTINEER_LOCAL_BASE_URL=http://<gpu-host>:8000/v1' >> .env     # or an ssh tunnel: ssh -L 8000:localhost:8000 <gpu-host>
-python scripts/ask.py "Minimum wall thickness of the main hoop, steel tubing?" --model qwen3.5-27b-think --system single
-python scripts/run_experiment.py configs/experiments/grid_qwen3.5-27b-think_single.yaml --limit 3 --repeats 1
+python scripts/ask.py "Minimum wall thickness of the main hoop, steel tubing?" --model qwen3.5-27b-awq-nothink --system single
+python scripts/ask.py "Minimum wall thickness of the main hoop, steel tubing?" --model qwen3.5-27b-awq-think --system single
+python scripts/run_experiment.py configs/experiments/grid_qwen3.5-27b-awq-think_single.yaml --limit 3 --repeats 1
 ```
 llama.cpp (`llama-server -m <gguf> --jinja -c 32768 --port 8000`, `server: llama_cpp` via an override) and Ollama are supported by
 the adapter but only the Ollama path has been run (qwen3:4b / qwen3.5:9b on a 4 GB laptop GPU, for plumbing only).
 
 ## Report
 `python scripts/report.py runs/<run> ... [--latest]` writes to `report/` (gitignored: the failure export contains model
-answers): `main_table.{md,tex}` (verdict accuracy with and without format errors, tier-1 exact match, rule-ID precision and
+answers): `main_table.{md,tex}` (test split only; verdict accuracy with and without format errors, tier-1 exact match, rule-ID precision and
 recall strict and lenient, format-error and invalid-submit rates, tokens per question, latency; mean ± std over repeats),
-`tier_table.{md,tex}`, `accuracy_vs_tokens.{png,pdf}` (one panel per model; colour marks the role, setups under study versus
+`tier_table.{md,tex}`, `dev_vs_test.{md,tex}` (both splits side by side), `accuracy_vs_tokens.{png,pdf}` (one panel per model; colour marks the role, setups under study versus
 compute-matched baselines, and marker shape plus a direct label mark the setup) and `failures.csv`: every wrong answer with
 question, gold, answer, standalone versus trajectory recall, the verifier / orchestrator / self-consistency log where
-relevant, and an empty `failure_category` column to annotate by hand. Needs `pip install -e ".[report]"` (matplotlib).
+relevant (both splits, with a `split` column), and an empty `failure_category` column to annotate by hand. Needs `pip install -e ".[report]"` (matplotlib).
 
 ## Design
 - Rules are stored in SQLite (`data/rulebook.db`): one row per rule with hierarchy, cross-references and

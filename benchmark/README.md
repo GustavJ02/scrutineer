@@ -21,6 +21,7 @@ rules by id and paraphrase gold answers.
 | `source` | `claude_draft` or `author` |
 | `labels` | independent annotations `[{by, verdict, short_answer, rule_ids, missing_fact}]`; `verdict` is null for tier 1, the others are null when not given, an empty `rule_ids` means no rule needs checking, and `missing_fact` is `"none"` or the fact the scenario lacks |
 | `status` | `draft` or `verified`. Only the human author sets `verified`. |
+| `split` | optional, `dev` or `test`. Normally absent: the loader derives it from the file (every question in `seed.jsonl` is `dev`, the development set the system was tuned on; everything else is `test`, the evaluation set). Reports show test results as the main table and dev vs test as a comparison. |
 
 The cross-field rules (tier 1 iff `gold_verdict` is null; `gold_rule_ids` empty only for `not_specified`) are
 enforced by the loader, not expressed in `schema.json`.
