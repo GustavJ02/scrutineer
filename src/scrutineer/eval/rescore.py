@@ -94,7 +94,7 @@ def rescore_run(run_dir: Path, *, benchmark: list[Path] | None = None, tag: str 
         score = score_run(q, result_from_trace(trace), repeat=trace["repeat"], wall_s=trace["wall_s"], pricing=pricing,
                           known_rule_ids=known, static_recall=static)
         records.append(score.to_dict())
-    records.sort(key=lambda r: (r["repeat"], r["id"]))
+    # (rows keep the trace order, which is the order of the original results.jsonl)
     (run_dir / f"results.{tag}.jsonl").write_text("".join(json.dumps(r, default=str, ensure_ascii=False) + "\n" for r in records))
     (run_dir / f"questions.{tag}.jsonl").write_text("".join(  # the benchmark the new results are scored against
         json.dumps({**json.loads(q.model_dump_json()), "split": q.effective_split}, ensure_ascii=False) + "\n"
