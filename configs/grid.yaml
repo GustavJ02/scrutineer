@@ -30,9 +30,10 @@ groups:
     models: [claude-sonnet-5-5, claude-haiku-5-5]
     concurrency: 4
     concurrency_by_setup: {single_orchestrator: 1}
-    # Safety stops per experiment, sized from `run_experiment.py --dry-run` (with UNVERIFIED prices): the estimate for
-    # the largest cell must stay below its cap or --dry-run warns that runs would be skipped.
-    budget_usd: {closed_book: 5.0, single: 15.0, single_verifier: 30.0, single_orchestrator: 40.0, single_high_effort: 30.0}
+    # Safety stops per experiment, about 1.5x the Sonnet estimate of `scripts/grid_plan.py` (112 test questions, UNVERIFIED prices,
+    # Haiku token proxy): a cap that is hit leaves a cell with incomplete repeats, so keep headroom; --dry-run warns if an estimate
+    # exceeds its cap.
+    budget_usd: {closed_book: 8.0, single: 22.0, single_verifier: 50.0, single_orchestrator: 55.0, single_high_effort: 42.0}
     passes:
       all: {repeats: 3, setups: [closed_book, single, single_verifier, single_orchestrator, single_high_effort]}
   local:   # open-weight models behind vLLM, all 4-bit AWQ: compute control = self-consistency (k = 3 samples of `single`)
