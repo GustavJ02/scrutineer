@@ -1,0 +1,7 @@
+name: single_self_consistency
+type: single_self_consistency
+prompt: single.md              # each sample is the plain `single` agent
+max_steps: 12
+tools: [search_rules, get_rule, follow_refs]
+samples: 3                     # k independent samples; majority verdict, then majority normalised short answer
+parallel_samples: true         # the k samples of a question run concurrently (peak calls = concurrency x samples)

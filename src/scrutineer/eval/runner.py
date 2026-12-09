@@ -104,7 +104,11 @@ def peak_simultaneous_calls(exp: ExperimentConfig) -> int:
     """Questions in flight times the LLM calls one question can have in flight: an orchestrator question runs up to
     ``max_parts`` specialists at once (when they are concurrent), every other setup makes one call at a time."""
     cfg = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
-    per_question = cfg.max_parts if cfg.type == "single_orchestrator" and cfg.parallel_specialists else 1
+    per_question = 1
+    if cfg.type == "single_orchestrator" and cfg.parallel_specialists:
+        per_question = cfg.max_parts
+    elif cfg.type == "single_self_consistency" and cfg.parallel_samples:
+        per_question = cfg.samples
     return max(1, exp.concurrency) * per_question
 
 
@@ -190,7 +194,7 @@ def run_experiment(
                 "stop": res.run.stop, "error": res.run.error, "answer": dataclasses.asdict(res.run.answer)
                 if res.run.answer else None,
                 "retrieved_ids": res.retrieved_ids, "tool_log": res.tool_log, "wall_s": wall,
-                "verification": res.verification, "orchestration": res.orchestration,
+                "verification": res.verification, "orchestration": res.orchestration, "consistency": res.consistency,
                 "tokens_by_agent": {k: usage_dict(u) for k, u in (res.agent_usage or {}).items()},
                 "steps": [dataclasses.asdict(s) for s in res.run.steps],
             }

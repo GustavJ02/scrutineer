@@ -23,7 +23,7 @@ class SystemConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    type: str  # closed_book | single | single_verifier | single_orchestrator
+    type: str  # closed_book | single | single_verifier | single_orchestrator | single_self_consistency
     prompt: str  # file in agents/prompts/
     max_steps: int = 12
     tools: list[str] = []
@@ -41,6 +41,9 @@ class SystemConfig(BaseModel):
     merger_max_steps: int = 1
     skip_merge_when_single: bool = False  # with one specialist answer, use it as is (no merger call)
     parallel_specialists: bool = True  # run the specialists of one question concurrently (threads)
+    # single_self_consistency only: k independent runs of the single agent, majority vote
+    samples: int = 3
+    parallel_samples: bool = True  # run the k samples of one question concurrently (threads)
 
 
 def load_prompt(name: str, extra: dict[str, str] | None = None) -> str:
@@ -76,6 +79,7 @@ class RunResult:
     verification: dict[str, Any] | None = None  # single_verifier: decision, reason, initial answer, ...
     agent_usage: dict[str, Usage] | None = None  # tokens per agent: agent | verifier | revision, or router | specialist:<P> | merger
     orchestration: dict[str, Any] | None = None  # single_orchestrator: routing, specialist reports, merge info
+    consistency: dict[str, Any] | None = None  # single_self_consistency: all samples, the vote, ties, agreement
 
 
 def usage_dict(u: Usage) -> dict[str, int]:
@@ -162,6 +166,8 @@ class System:
             raise ValueError("system 'single_verifier' needs verifier_prompt")
         if "search_rules" in cfg.verifier_tools:
             raise ValueError("the verifier must not have search_rules")
+        if cfg.type == "single_self_consistency" and cfg.samples < 1:
+            raise ValueError("system 'single_self_consistency' needs samples >= 1")
         self.debug_force_reject = debug_force_reject  # debugging aid for scripts/ask.py only, never set by configs
         self.router_prompt: str | None = None
         self.merger_prompt: str | None = None
@@ -192,6 +198,12 @@ class System:
             from .orchestrator import run_orchestrator
 
             return run_orchestrator(self, question, scenario)
+        if self.cfg.type == "single_self_consistency":
+            from .consistency import run_self_consistency
+
+            if self.index is None:
+                raise ValueError("system 'single_self_consistency' needs a rule index")
+            return run_self_consistency(self, question, scenario)
         if self.cfg.type not in ("single", "single_verifier"):
             raise NotImplementedError(f"system type {self.cfg.type!r}")
         if self.index is None:

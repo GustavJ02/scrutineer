@@ -119,6 +119,13 @@ class Score:
     n_specialists_no_relevant: int | None = None  # answered with relevant_rules_found = false (routing precision)
     retrieval_overlap_share: float | None = None  # share of retrieved rules that >1 specialist retrieved (>=2 specialists)
     redundant_retrieval_share: float | None = None  # share of all rule retrievals that repeated another specialist's
+    # single_self_consistency only (None for other setups)
+    sc_samples: int | None = None  # k
+    sc_failed_samples: int | None = None  # samples without a usable answer (they do not vote)
+    sc_tie: bool | None = None  # a verdict or short-answer vote was tied (the earliest tied sample was taken)
+    sc_agreement: float | None = None  # share of voting samples on the winning vote key (verdict, or short answer)
+    sc_verdict_agreement: float | None = None  # share of voting samples with the winning verdict
+    sc_unanimous: bool | None = None  # all k samples answered and agreed on the vote key
     own_part_shares: list[float] | None = None  # per specialist with citations: share of cited rules in its own part
     specialists_wall_s: float | None = None  # wall-clock time of the specialist phase
     specialists_sum_s: float | None = None  # sum of the specialists' own times (a sequential run's duration)
@@ -161,6 +168,12 @@ def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
         s.routing_all_gold_parts = hit == gold_parts
 
 
+def _score_consistency(s: Score, c: dict[str, Any]) -> None:
+    s.sc_samples, s.sc_failed_samples = c["k"], len(c["failed_samples"])
+    s.sc_tie, s.sc_unanimous = bool(c["tie"]), bool(c["unanimous"])
+    s.sc_agreement, s.sc_verdict_agreement = c["agreement"], c["verdict_agreement"]  # None when no sample voted
+
+
 def score_run(
     q: Question,
     result: RunResult,
@@ -200,6 +213,8 @@ def score_run(
         _score_verification(s, q, result.verification)
     if result.orchestration is not None:
         _score_orchestration(s, q, result.orchestration)
+    if result.consistency is not None:
+        _score_consistency(s, result.consistency)
     if result.has_retrieval and q.gold_rule_ids:  # undefined without gold rules
         s.trajectory_recall = len(set(result.retrieved_ids) & set(q.gold_rule_ids)) / len(q.gold_rule_ids)
     if q.tier == 1:

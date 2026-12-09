@@ -99,6 +99,19 @@ def _orchestrator_metrics(recs: list[Record]) -> dict[str, float | None]:
     return out
 
 
+def _consistency_metrics(recs: list[Record]) -> dict[str, float | None]:
+    got = [r for r in recs if r.get("sc_samples") is not None]
+    n_samples = sum(r["sc_samples"] for r in got)
+    return {
+        # Agreement among the k samples: of the samples that voted, the share on the winning answer. 1.0 = unanimous.
+        "sc_agreement": _mean(_vals(got, "sc_agreement")),
+        "sc_verdict_agreement": _mean(_vals(got, "sc_verdict_agreement")),
+        "sc_unanimous_rate": _rate(got, lambda r: bool(r["sc_unanimous"])),
+        "sc_tie_rate": _rate(got, lambda r: bool(r["sc_tie"])),  # votes decided by the earliest-sample tie rule
+        "sc_failed_sample_rate": (sum(r["sc_failed_samples"] for r in got) / n_samples) if n_samples else None,
+    }
+
+
 def metrics_for(recs: list[Record]) -> dict[str, float | None]:
     judged = [r for r in recs if r["tier"] >= 2]
     tier1 = [r for r in recs if r["tier"] == 1]
@@ -137,6 +150,7 @@ def metrics_for(recs: list[Record]) -> dict[str, float | None]:
     }
     m.update(_verifier_metrics(recs))
     m.update(_orchestrator_metrics(recs))
+    m.update(_consistency_metrics(recs))
     for k in ("5", "10", "20"):
         m[f"static_recall@{k}"] = _mean([r["static_recall"][k] for r in recs if k in r["static_recall"]])
     return m
@@ -212,6 +226,9 @@ ORCHESTRATOR_ROWS = [
 ]
 
 
+CONSISTENCY_ROWS = ["sc_agreement", "sc_verdict_agreement", "sc_unanimous_rate", "sc_tie_rate", "sc_failed_sample_rate"]
+
+
 def _fmt(cell: dict[str, Any] | None, key: str) -> str:
     if not cell or cell.get("mean") is None:
         return "n/a"
@@ -236,7 +253,12 @@ def render_table(summaries: dict[str, dict[str, Any]], group: str = "overall") -
         (s["overall"] if group == "overall" else s["by_tier"].get(group, {})).get("parts_selected_per_q", {}).get("mean")
         is not None for s in summaries.values()
     )
-    rows = PRIMARY_ROWS + (VERIFIER_ROWS if has_verifier else []) + (ORCHESTRATOR_ROWS if has_orchestrator else [])
+    has_consistency = any(
+        (s["overall"] if group == "overall" else s["by_tier"].get(group, {})).get("sc_agreement", {}).get("mean")
+        is not None for s in summaries.values()
+    )
+    rows = (PRIMARY_ROWS + (VERIFIER_ROWS if has_verifier else []) + (ORCHESTRATOR_ROWS if has_orchestrator else [])
+            + (CONSISTENCY_ROWS if has_consistency else []))
 
     def cell(name: str, key: str) -> str:
         s = summaries[name]
