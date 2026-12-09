@@ -119,6 +119,19 @@ python scripts/run_experiment.py configs/experiments/grid_qwen3.5-27b-awq-think_
 llama.cpp (`llama-server -m <gguf> --jinja -c 32768 --port 8000`, `server: llama_cpp` via an override) and Ollama are supported by
 the adapter but only the Ollama path has been run (qwen3:4b / qwen3.5:9b on a 4 GB laptop GPU, for plumbing only).
 
+## Prompt freeze
+The prompts, the verdict definitions and the answer schemas were tuned while the seed (dev) questions were being looked at. Before
+the test split is run they are frozen: `python scripts/freeze_prompts.py` renders every prompt exactly as a run would send it (the
+router with the real parts overview, the specialist once per part), hashes each prompt and each tool schema and the whole set, and
+writes them with the git commit to `configs/prompt_freeze.json` (commit that file; the script refuses while a prompt-relevant file
+has uncommitted changes). From then on `run_experiment.py` refuses to run **any experiment that includes test-split questions**
+unless the prompts it would send match the frozen ones: both the global hash (any prompt or tool schema anywhere) and this run's
+own prompts, which also catches an experiment override that changes a prompt (for example `max_parts`). Dev-only runs are not
+affected. `--allow-unfrozen` overrides the refusal; the override is recorded in the run's `config.resolved.json`
+(`prompt_freeze.override_used`), printed as a warning, and listed by `report.py`. `freeze_prompts.py --check` compares the current
+prompts with the freeze, and `--dry-run` reports the status. Refreezing is a deliberate act: do it once, before the test runs
+start, and say so in the report.
+
 ## Saving everything, rescoring instead of re-running
 Every run directory under `runs/` keeps all it needs to recompute its results without calling a model again:
 the rendered system prompts (`prompts.json`, by hash), every agent's full conversation (`traces.jsonl` → `agents`: user

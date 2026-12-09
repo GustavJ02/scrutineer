@@ -81,6 +81,10 @@ verified benchmark labels.
   tables and the figure are **test-only**; `dev_vs_test` compares. Never tune prompts or definitions against test results.
 - The local models are 4-bit AWQ builds (QuantTrio) of Qwen3.5-27B and Qwen3.5-9B, pinned by checkpoint, commit sha and
   quantisation in their model configs; keep both sizes on the same quantisation method.
+- **Prompt freeze:** before test-split runs, `scripts/freeze_prompts.py` records the commit and the hash of every rendered prompt and
+  tool schema in `configs/prompt_freeze.json`; the runner refuses test-split questions when the prompts differ (override:
+  `--allow-unfrozen`, logged in the run). Never edit a prompt, a verdict definition or an answer schema after the freeze without
+  refreezing deliberately and saying so; tune only against the dev split.
 - Every run saves all prompts, responses and data needed to recompute its results (`trace_schema` 2: full agent transcripts,
   raw responses, question snapshot, stored retriever rankings); never delete or edit anything in `runs/`. When a benchmark
   label is corrected, **rescore** (`scripts/rescore.py`), do not re-run; only a changed question *text* needs a new run.
