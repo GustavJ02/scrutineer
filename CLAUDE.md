@@ -60,6 +60,10 @@ and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). Pha
   to its part while `get_rule`/`follow_refs` cross parts; the merger sees specialists' answers and cited rule text,
   never traces. Specialists run concurrently and latency is always wall-clock. A specialist says it found nothing
   with `relevant_rules_found: false` (no verdict), never with a `not_specified` verdict. Every prompt carries the same verdict definitions (`verdicts.py`; a test covers all prompts).
+- The labeler agent (`.claude/agents/rule-labeler.md`) must stay blind to the draft labels: its sandbox is the allow-list
+  in `.claude/hooks/labeler_guard.py` (fail closed, tested). Never widen it to `benchmark/`, `data/review_seed*.md`,
+  `data/labels_*` or `runs/`. Its evidence quotes live in `data/` only; the benchmark file gets categories, never
+  quotes. It never edits gold fields or status.
 - Text overrides for garbled tables/formulas live in `data/table_overrides.yaml` (rule text: never commit it); only
   `reviewed: true` entries apply.
 

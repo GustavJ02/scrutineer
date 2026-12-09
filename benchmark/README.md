@@ -44,6 +44,38 @@ changelog; do not edit them by hand. The memorization analysis uses `changed_dir
   changes gold fields, `source` or `status`; `--dry-run` reports without writing.
 - `python -m scrutineer.eval.benchmark --check FILE` validates ids, figure-dependence and derived flags.
 
+## Independent labeler (triage)
+A blind second labeler (`.claude/agents/rule-labeler.md`, model `fable`) labels questions from the rulebook alone and
+flags what it is unsure of. It is a triage step: it never edits gold fields and never sets `status`; you decide every
+label.
+
+```bash
+python scripts/prepare_labeler.py   # reserves a random sample (stratified by tier) for YOUR blind labelling and builds data/labeler/
+python scripts/run_labeler.py       # one headless `claude -p --agent rule-labeler` per remaining question -> data/labels_fable.jsonl
+python scripts/import_fable_labels.py   # stores a separate labels entry `by: "fable"` (categories only)
+python scripts/labeling_triage.py   # data/labeling_triage.md: classes A-D with the agent's evidence quotes
+python scripts/agreement.py         # pairwise agreement: claude_draft, gustav, fable
+```
+- **Blindness.** The agent gets one sheet per question (question, scenario, rule text; no draft verdict, answer or gold
+  ids) and the rulebook text, all under `data/labeler/`. Subagent frontmatter cannot restrict paths or commands, so a
+  `PreToolUse` hook declared in the agent's frontmatter (`.claude/hooks/labeler_guard.py`) enforces an allow-list: read
+  only inside `data/labeler/`, and Bash only for `scripts/rule_cli.py get|follow|search`, one exact `pdftotext` form and
+  a restricted `grep` on files in `data/labeler/`; everything else is blocked (fail closed). The agent's instructions
+  repeat the rule. The guard works when the agent is launched with `--agent` (as `run_labeler.py` does), which was
+  checked with a canary on decoy files; an already-running Claude Code session may not see a newly created agent.
+- **Builds without Grep/Glob.** Some Claude Code builds have no `Grep`/`Glob` tools, so the restricted `grep` and
+  `rule_cli.py search` are how the agent searches. The agent has no Write tool: it returns one JSON line per question
+  and `run_labeler.py` validates and saves them.
+- **Evidence.** Every quote is checked mechanically against the cited rule's text; quotes that are not found, and cited
+  ids that do not exist, are listed in the triage. Quotes and flag details contain rulebook text, so they stay in
+  `data/`; the benchmark file only stores the verdict, short answer, rule ids, confidence, flag types and recommendation.
+- **Triage classes** (first match wins: D, C, B, A): D the agent recommends fixing or dropping the question; C it
+  disagrees with the draft; B it agrees but is not highly confident, flags a problem, cites different rule ids or has
+  unverifiable quotes; A everything else.
+- **Cost and access.** `model: fable` needs usage credits on the account; without them every call fails with an
+  explicit message and nothing is written. `run_labeler.py --model` only exists to test the plumbing with a cheap model
+  and refuses to write into `labels_fable.jsonl`.
+
 ## Scope
 The corpus is **the rules PDF only** (FS Rules 2027 v1.1). The FAQs, the Event Handbook and official announcements
 are excluded, although A 3.1.3-3.1.4 make them part of the rules. So `not_specified` means "the rules text of the PDF does not settle it"; the true competition answer may be in an
