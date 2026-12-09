@@ -52,6 +52,7 @@ class ModelConfig(BaseModel):
     chars_per_token: float = 3.0  # conservative prompt-size estimate for the context pre-check
     est_output_tok_s: float | None = None  # decode speed of this model on its server; for --dry-run runtime estimates only
     est_prefill_tok_s: float | None = None  # prompt-processing speed; for --dry-run runtime estimates only
+    est_output_multiplier: float = 1.0  # --dry-run only: output tokens of this model relative to the Haiku measurements
     pricing: Pricing = Pricing()
     pricing_verified: bool = False  # dollars are only as good as these prices; tokens are the primary metric
 

@@ -39,6 +39,7 @@ from ..retrieval.settings import RetrievalSettings
 from .aggregate import render_table, summarise
 from .benchmark import Question, load_questions
 from .cost import BudgetExceeded, CostTracker
+from .estimate import estimate, load_profiles, render, setup_key
 from .metrics import STATIC_KS, Score, score_run
 
 
@@ -46,6 +47,7 @@ class ExperimentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+    setup: str | None = None  # label for the report grid (default: the system name; single_high_effort is `single` + effort override)
     model: str
     system: str
     retrieval: str = "default"
@@ -136,8 +138,13 @@ def run_experiment(
     n_tasks = len(questions) * exp.repeats
     peak = peak_simultaneous_calls(exp)
     if dry_run:
+        plan_model = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
+        plan_system = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
+        key = setup_key(exp.setup, plan_system.name, plan_model.effort)
         print(f"{exp.name}: {len(questions)} questions x {exp.repeats} repeats = {n_tasks} runs "
-              f"(model {exp.model}, system {exp.system}); peak simultaneous API calls ~ {peak}; no API calls made")
+              f"(model {exp.model}, setup {key}); peak simultaneous API calls ~ {peak}; no API calls made")
+        print(render(estimate(len(questions), exp.repeats, key, plan_system.samples, plan_model, exp.concurrency, exp.budget_usd,
+                              load_profiles()), key))
         return None
     print(f"{exp.name}: peak simultaneous API calls ~ {peak} (concurrency {exp.concurrency})")
 
