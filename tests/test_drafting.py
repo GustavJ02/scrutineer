@@ -20,6 +20,7 @@ def test_brief_uses_the_shared_definitions_and_names_the_trap() -> None:
     for v in Verdict:
         assert f"- {v.value}: {DEFINITIONS[v]}" in text or f"- {v.value} (tier 1 only; `gold_verdict` is null): {DEFINITIONS[v]}" in text, v
     assert "is **not** `not_specified`" in text and "_notes.facts" in text and "check_drafts.py" in text
+    assert "_notes.risky_reading" in text and "What goes into `gold_rule_ids`" in text and "Scoping a question" in text
 
 
 @pytest.mark.skipif(not DB.exists(), reason="rulebook DB not built")
@@ -72,38 +73,40 @@ def test_longest_common_run() -> None:
 
 def test_gates_catch_leaks_ids_and_gaps(index: RuleIndex) -> None:
     con = index.con
-    assert codes(check_question(q(), con, {}, None)) == set()
-    assert "rule_id_in_text" in codes(check_question(q(question="Does A 1.1.1 apply to the bracket?"), con, {}, None))
+    ok = {"risky_reading": "someone could say not_allowed, but nothing forbids it"}
+    assert codes(check_question(q(), con, {}, None)) == {"no_risky_reading"}  # tiers 2-4 must argue the other reading away
+    assert codes(check_question(q(), con, ok, None)) == set()
+    assert "rule_id_in_text" in codes(check_question(q(question="Does A 1.1.1 apply to the bracket?"), con, ok, None))
     copied = "First rule that is long enough to wrap onto a second line of text and continues here"  # from the synthetic rule
-    assert "leak_question" in codes(check_question(q(question=f"Is it true that {copied}?"), con, {}, None))
-    assert "leak_answer" in codes(check_question(q(answer=copied), con, {}, None))
+    assert "leak_question" in codes(check_question(q(question=f"Is it true that {copied}?"), con, ok, None))
+    assert "leak_answer" in codes(check_question(q(answer=copied), con, ok, None))
     assert "no_scenario" in codes(check_question(q(tier=4, verdict="allowed"), con, {}, None))
     assert "tier1_not_a_value" in codes(check_question(q(tier=1, answer="it depends on the situation and on many things"), con, {}, None))
-    assert codes(check_question(q(tier=1, answer="75 mm"), con, {}, None)) == set()
+    assert codes(check_question(q(tier=1, answer="75 mm"), con, {}, None)) == set()  # lookups need no risky reading
     assert "ns_without_reason" in codes(check_question(q(verdict="not_specified"), con, {}, None))
-    assert "ns_without_reason" not in codes(check_question(q(verdict="not_specified"), con, {"ambiguity": "two readings of 'secured'"}, None))
+    assert "ns_without_reason" not in codes(check_question(q(verdict="not_specified"), con, {**ok, "ambiguity": "two readings of 'secured'"}, None))
 
 
 def test_completeness_claims_must_appear_in_the_scenario(index: RuleIndex) -> None:
     sc = "The wall thickness is 1.5 mm and the vehicle is an EV."
-    good = {"facts": [{"fact": "wall", "rule_id": "A 1.1.1", "scenario_phrase": "wall thickness is 1.5 mm"}]}
-    bad = {"facts": [{"fact": "wall", "rule_id": "A 1.1.1", "scenario_phrase": "wall thickness is 2.0 mm"}]}
+    good = {"facts": [{"fact": "wall", "rule_id": "A 1.1.1", "scenario_phrase": "wall thickness is 1.5 mm"}], "risky_reading": "x"}
+    bad = {"facts": [{"fact": "wall", "rule_id": "A 1.1.1", "scenario_phrase": "wall thickness is 2.0 mm"}], "risky_reading": "x"}
     t3 = q(tier=3, scenario=sc)
     assert "fact_not_in_scenario" not in codes(check_question(t3, index.con, good, None))
     assert "fact_not_in_scenario" in codes(check_question(t3, index.con, bad, None))
-    assert "no_facts_claimed" in codes(check_question(t3, index.con, {}, None))
+    assert "no_facts_claimed" in codes(check_question(t3, index.con, {"risky_reading": "x"}, None))
 
 
 def test_slot_constraints_are_checked(index: RuleIndex) -> None:
     from scrutineer.eval.drafting import Slot
 
     slot = Slot("b1-t3-01", 3, True, True, False, "A 1.1.1", "EV 1.1.1")
-    issues = codes(check_question(q(tier=3, gold=["A 1.1.1"]), index.con, {}, slot))
+    issues = codes(check_question(q(tier=3, gold=["A 1.1.1"]), index.con, {"risky_reading": "x"}, slot))
     assert {"slot_changed", "slot_cross_part"} <= issues
     changed = q(tier=3, gold=["A 1.1.2", "EV 1.1.1"])
     changed.changed_direct = True  # A 1.1.2 is in the synthetic changelog
-    assert not {"slot_changed", "slot_cross_part", "slot_tier"} & codes(check_question(changed, index.con, {}, slot))
-    assert "slot_tier" in codes(check_question(q(tier=2), index.con, {}, slot))
+    assert not {"slot_changed", "slot_cross_part", "slot_tier"} & codes(check_question(changed, index.con, {"risky_reading": "x"}, slot))
+    assert "slot_tier" in codes(check_question(q(tier=2), index.con, {"risky_reading": "x"}, slot))
 
 
 def test_near_duplicates_and_balance() -> None:

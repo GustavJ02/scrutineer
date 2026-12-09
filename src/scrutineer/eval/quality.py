@@ -3,12 +3,13 @@
 Errors: a rule id in the question or scenario (it would make exact-id retrieval trivial), eight or more consecutive
 words copied from a gold rule (leakage; gold answers must paraphrase), a tier-4 question without a scenario, a tier-1
 answer that is not a value, a not_specified without a stated ambiguity, conflict or intent question, a completeness
-claim whose scenario phrase is not in the scenario, a slot constraint that is not met, a near-duplicate.
+claim whose scenario phrase is not in the scenario, tiers 2-4 without `_notes.risky_reading`, a slot constraint that is not met, a near-duplicate.
 Warnings: a tier-3 question without facts claimed, gold rules that never appear in the question's own packet.
 
 Each draft may carry ``_notes`` (kept in data/, never in the benchmark file):
   facts:     [{fact, rule_id, scenario_phrase}] one per fact an applicable rule depends on; the phrase must occur in
              the question or scenario text
+  risky_reading: tiers 2-4: the most plausible other verdict and why it is wrong
   ambiguity: for not_specified, what is ambiguous, which rules conflict, or whose intent is in question
 """
 
@@ -90,6 +91,8 @@ def check_question(q: Question, con: sqlite3.Connection, notes: dict[str, Any] |
         if len(q.gold_answer) > 40:
             err("tier1_not_a_value", "tier-1 gold answers must be short (a value with its unit)")
     notes = notes or {}
+    if q.tier >= 2 and not str(notes.get("risky_reading", "")).strip():
+        err("no_risky_reading", "tiers 2-4 need _notes.risky_reading: the most plausible other verdict and why it is wrong")
     if q.gold_verdict == "not_specified" and not str(notes.get("ambiguity", "")).strip():
         err("ns_without_reason", "not_specified needs _notes.ambiguity naming the ambiguity, conflict or intent question")
     if q.tier >= 3:

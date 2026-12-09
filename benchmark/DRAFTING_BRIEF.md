@@ -27,16 +27,32 @@ intent or an official interpretation.
 
 Aim for a balance of `allowed` and `not_allowed` in tiers 2-4; do not make "allowed" the default.
 
+## What goes into `gold_rule_ids`
+The leaf rules needed to justify the verdict, and no others:
+- `not_allowed`: the violated rule(s), plus any rule needed to show that they apply.
+- `allowed`: the decisive rules, including every rule whose limit the scenario actually tests (the near misses). Rules
+  that are merely satisfied and never tested go into `_notes.facts` only.
+- Tier 2: a supporting rule goes into gold only if the verdict depends on it.
+- A packet rule that gave you context (for example a cross-part partner) does not have to be in gold. The slot
+  constraints below still apply: a cross-part slot needs gold rules from two parts, a changed slot needs a changed rule.
+
+## Scoping a question
+You may restrict a question to a named aspect ("Does the exhaust comply with the routing and outlet-position
+rules?") so that unrelated rule families (noise, other structures, driver equipment) cannot change the answer. State the
+scope in the question text, and then give every fact that the rules in that scope depend on.
+
 ## Slot constraints
 - `changed`: the gold rules must include a rule that appears directly in the changelog (the packet marks them).
 - `cross_part`: the gold rules must come from at least two rulebook parts (the packet's rules do).
 - `ns_hunt`: look for a **genuine** `not_specified` among the packet's rules (ambiguity, conflict, intent). If there is
   none, write a normal question and say so in `_notes.ns_found: false`. Five real ones beat ten forced ones; this is a
-  ceiling, not a quota.
+  ceiling, not a quota. A slot with a one-rule packet will usually come back `false`: that is the expected outcome.
+  Never invent an ambiguity by leaving a fact out of the scenario; a missing fact is a defect, not a `not_specified`.
 
 ## Hard requirements (the gates in `scripts/check_drafts.py` enforce most of them)
 1. **Complete scenarios.** The question plus scenario must state **every fact the applicable rules depend on**
-   (dimensions, materials, fluids, vehicle class, event, ...). List them in `_notes.facts`: one entry per fact with the
+   (dimensions, materials, fluids, vehicle class, event, ...). **Say it in words, never by implication:** if a rule needs
+   a property (valid, government-issued, mounted outside the cockpit), write that property down. List them in `_notes.facts`: one entry per fact with the
    rule it matters for and the exact words of the question/scenario that state it. A verdict that would change with an
    unstated fact is a defect. State CV or EV whenever any applicable rule is class-specific.
 2. **No rule ids** in the question or scenario (no "T 3.2.1", no "chapter EV 5").
@@ -47,7 +63,11 @@ Aim for a balance of `allowed` and `not_allowed` in tiers 2-4; do not make "allo
    change the verdict. `gold_rule_ids` are the leaf rule ids needed to justify the verdict, and no others.
 5. **No figures, tables or formulas** as the basis of the answer. Do not rely on FAQs, the Event Handbook or earlier
    editions: only the PDF text.
-6. **`not_specified`:** `_notes.ambiguity` names the ambiguity, the conflicting rules or the intent question, and
+6. **`_notes.risky_reading` (tiers 2-4, required).** The most plausible *other* verdict a careful reader could reach, and
+   why it is wrong. If you cannot argue it wrong from the rule text, the question is not ready: fix the scenario, or make
+   it a genuine `not_specified`, or drop it. A reading that depends on one word of a rule ("the segments" without "all")
+   is an ambiguity, not a case for a definite verdict.
+7. **`not_specified`:** `_notes.ambiguity` names the ambiguity, the conflicting rules or the intent question, and
    `gold_rule_ids` are the rules involved.
 
 ## Output
@@ -56,7 +76,9 @@ One JSON object per line, in the file you are told to write. Use the slot id exa
 {"id": "b1-t3-05", "tier": 3, "question": "...", "scenario": "...", "gold_verdict": "allowed|not_allowed|not_specified|null",
  "gold_answer": "...", "accepted_answers": [], "gold_rule_ids": ["T 3.2.1"],
  "_notes": {"facts": [{"fact": "wall thickness", "rule_id": "T 3.2.1", "scenario_phrase": "wall thickness of 1.5 mm"}],
+            "risky_reading": "the other verdict a careful reader might reach, and why it is wrong",
             "ambiguity": "only for not_specified", "ns_found": false, "remarks": "anything the reviewer should know"}}
 ```
 `scenario` is null for a question that needs none (tier 1-3). Then run
-`.venv/bin/python scripts/check_drafts.py <your file>` and fix every error until it passes.
+`.venv/bin/python scripts/check_drafts.py <your file>` (it checks against `--packets data/drafting/packets_b1.jsonl` by
+default) and fix every error until it passes.
