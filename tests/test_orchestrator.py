@@ -374,3 +374,29 @@ def test_found_rules_without_a_verdict_gets_one_chance_to_correct(index: RuleInd
     assert res.orchestration["specialists_failed"] == ["A"] and res.run.answer is None  # type: ignore[index]
     assert res.orchestration["specialists"]["A"]["invalid_submits"] == 1  # type: ignore[index]
     assert res.orchestration["specialists"]["A"]["relevant_rules_found"] is None  # type: ignore[index]
+
+
+def test_own_part_citation_share_per_specialist_and_pooled(index: RuleIndex) -> None:
+    from scrutineer.agents.answer import Answer
+    from scrutineer.agents.orchestrator import own_part_share
+
+    assert own_part_share("A", Answer(Verdict.ALLOWED, "x", ["A 1.1.1", "EV 1.1.1"])) == 0.5
+    assert own_part_share("A", Answer(Verdict.ALLOWED, "x", ["A 1.1.1"])) == 1.0
+    assert own_part_share("A", Answer(Verdict.ALLOWED, "x", ["EV 1.1.1", "EV 1.1.2"])) == 0.0  # a real zero, kept
+    assert own_part_share("A", Answer(Verdict.ALLOWED, "x", [])) is None  # cites nothing: undefined
+    assert own_part_share("A", Answer(None, "nothing", ["A 1.1.1"], relevant_rules_found=False)) is None  # found nothing
+    assert own_part_share("A", None) is None  # failed
+    script = [("", [routing(["A", "EV"])]), ("", [submit("allowed", ["A 1.1.1", "EV 1.1.1"], "sa")]),
+              ("", [submit("not_allowed", ["EV 1.1.1"], "se")]), ("", [submit("not_allowed", ["EV 1.1.1"], "sm")])]
+    _, res = go(index, script)
+    assert res.orchestration is not None
+    assert res.orchestration["specialists"]["A"]["own_part_share"] == 0.5
+    assert res.orchestration["specialists"]["EV"]["own_part_share"] == 1.0
+    sc = score_run(q(["A 1.1.1"]), res, repeat=1, wall_s=1.0, pricing=Pricing(), known_rule_ids={"A 1.1.1", "EV 1.1.1"},
+                   static_recall={5: 1.0})
+    assert sorted(sc.own_part_shares or []) == [0.5, 1.0]
+    m = metrics_for([sc.to_dict(), {**sc.to_dict(), "own_part_shares": [0.0]}])  # pooled over specialists: (.5+1+0)/3
+    assert m["specialist_own_part_share"] == pytest.approx(0.5)
+    single = {**sc.to_dict(), "n_parts": None, "own_part_shares": None}
+    assert metrics_for([single])["specialist_own_part_share"] is None
+    assert "specialist_own_part_share" in render_table({"o": summarise([sc.to_dict()], False)})

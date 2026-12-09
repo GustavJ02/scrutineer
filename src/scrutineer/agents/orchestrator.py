@@ -64,6 +64,16 @@ def build_merge_prompt(question: str, scenario: str | None, routing: dict[str, A
     return "\n".join(parts)
 
 
+def own_part_share(part: str, ans: Answer | None) -> float | None:
+    """Share of a specialist's cited rules that lie in its own part (the part is the id prefix, ``EV`` in ``EV 5.2.2``).
+    Undefined (None) for a specialist that failed, found nothing relevant, or cited nothing: a low value then means
+    the specialist worked mostly from other parts' rules, a sign of needless or wrong routing. Unlike
+    ``specialist_no_relevant_rate`` it also catches a specialist that found something, but elsewhere."""
+    if ans is None or not ans.relevant_rules_found or not ans.cited_rule_ids:
+        return None
+    return sum(1 for c in ans.cited_rule_ids if c.split(" ")[0] == part) / len(ans.cited_rule_ids)
+
+
 def _usage_sum(usages: list[Usage]) -> Usage:
     total = Usage()
     for u in usages:
@@ -139,6 +149,7 @@ def run_orchestrator(sys: System, question: str, scenario: str | None) -> RunRes
     no_relevant = [p for p in answered if not reports[p].relevant_rules_found]  # type: ignore[union-attr]
     for p in parts:
         spec_info[p]["relevant_rules_found"] = None if reports[p] is None else reports[p].relevant_rules_found  # type: ignore[union-attr]
+        spec_info[p]["own_part_share"] = own_part_share(p, reports[p])
 
     # 3. merge ----------------------------------------------------------------------------------------
     merger_s = 0.0

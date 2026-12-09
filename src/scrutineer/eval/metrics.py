@@ -119,6 +119,7 @@ class Score:
     n_specialists_no_relevant: int | None = None  # answered with relevant_rules_found = false (routing precision)
     retrieval_overlap_share: float | None = None  # share of retrieved rules that >1 specialist retrieved (>=2 specialists)
     redundant_retrieval_share: float | None = None  # share of all rule retrievals that repeated another specialist's
+    own_part_shares: list[float] | None = None  # per specialist with citations: share of cited rules in its own part
     specialists_wall_s: float | None = None  # wall-clock time of the specialist phase
     specialists_sum_s: float | None = None  # sum of the specialists' own times (a sequential run's duration)
 
@@ -152,6 +153,7 @@ def _score_orchestration(s: Score, q: Question, o: dict[str, Any]) -> None:
     s.n_specialists_no_relevant = len(o.get("specialists_no_relevant", []))
     s.retrieval_overlap_share, s.redundant_retrieval_share = o["overlap"]["share"], o["overlap"]["redundant_share"]
     s.specialists_wall_s, s.specialists_sum_s = o["timing"]["specialists_wall_s"], o["timing"]["specialists_sum_s"]
+    s.own_part_shares = [v["own_part_share"] for v in o["specialists"].values() if v.get("own_part_share") is not None]
     gold_parts = {g.split(" ")[0] for g in q.gold_rule_ids}
     if gold_parts:
         hit = gold_parts & set(r["parts"])
