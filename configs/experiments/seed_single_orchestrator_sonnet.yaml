@@ -9,5 +9,5 @@ repeats: 3
 # at once, so concurrency 1 keeps the peak at 4 simultaneous API calls, the same as the other setups at concurrency 4.
 # Raise it only if your rate limits allow concurrency x max_parts simultaneous calls.
 concurrency: 1
-budget_usd: 5.0
+budget_usd: 25.0     # dev rehearsal of the Sonnet setups; real caps are in configs/grid.yaml
 overrides: {}
