@@ -150,6 +150,11 @@ If a benchmark label turns out wrong later:
 python scripts/rescore.py runs/<run> ... --benchmark benchmark/questions/*.jsonl --tag fixed   # no model is called
 python scripts/report.py runs/<run> ... --rescored fixed
 ```
+Thinking: Claude's thinking blocks are stored too (`steps[].content_blocks`, with the opaque signature). The API returns their text only
+when asked, so the Claude configs set `thinking_display: summarized` and the traces hold the reasoning summaries (display only: the
+tokens and answers are unchanged; the thinking tokens themselves are billed inside `output_tokens`). Local models' reasoning text is
+stored as well. Not stored: the raw HTTP exchange (only the content blocks, usage, request id and request parameters).
+
 `rescore.py` writes `results.<tag>.jsonl`, `summary.<tag>.json` and a provenance file next to the originals, which it never
 changes. Without `--benchmark` it reproduces the original results byte for byte (tested for every setup and checked on real
 runs). A gold verdict, gold answer, gold rule id or changelog flag can be corrected this way. A question whose **text** changed

@@ -9,8 +9,8 @@ rulebook (FS Rules 2027 v1.1, `rulebook_version = "FS-2027-v1.1"`), using retrie
 
 Setups: `closed_book` (no retrieval), `single` (one agent with retrieval tools), `single_verifier` (single +
 verifier), `orchestrator` (router + one specialist per rulebook part). Each runs with Claude (Anthropic API)
-and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). All setups, the Anthropic and the local adapters and the full experiment grid are built; the first real runs wait for
-verified benchmark labels.
+and local open-weight models (OpenAI-compatible endpoint: vLLM / llama.cpp). All setups, the Anthropic and the local adapters and the full experiment grid are built and the benchmark is verified; the first
+test runs wait for the prompt freeze.
 
 ## Hard rules (this repo is public)
 - **Never commit rulebook text or the PDF.** `data/` and `runs/` are gitignored; so are `*.pdf` and `.env`.
@@ -31,6 +31,9 @@ verified benchmark labels.
   so the Anthropic adapter omits it unless `send_temperature: true` is set and logs `temperature_sent` per call;
   the OpenAI-compatible adapter sends it. Because Claude runs are therefore not deterministic, every setup is run
   3 times by default and results are reported as mean and spread.
+- Claude prices in the model configs were checked against the Anthropic pricing page on 2026-12-14 (`pricing_verified: true`; Haiku's
+  over-100k-prompt tier is not modelled, our largest prompt is ~26k). Claude configs set `thinking_display: summarized`: without it the
+  API returns thinking blocks with empty text, so the reasoning would be missing from the traces (display only, no token difference).
 - Every Claude config pins `effort: medium` (thinking cannot be disabled on these models). Thinking tokens are
   billed and returned as output tokens, so `output_tokens` in traces, metrics and cost already include them.
   Compute-matched variants (e.g. a single agent at `effort: high`, see `seed_single_high_effort_*.yaml`) are
@@ -100,7 +103,7 @@ verified benchmark labels.
 ## Scope of the corpus
 (Evaluation set: `not_specified` appears only as **deferral** questions, where the rulebook itself says the matter is defined in
 the Event Handbook (`batch3.jsonl`); ambiguity-based `not_specified` questions were converted to definite verdicts, since genuine
-ambiguity was too rare and subjective. The seed's five are dev-only and unverified. The models may still answer `not_specified`:
+ambiguity was too rare and subjective. The seed (dev split, verified) has three such deferral questions. The models may still answer `not_specified`:
 `not_specified_recall` and `abstention_rate_on_definite` report how well they use it.)
 
 The rules PDF only. FAQs, the Event Handbook and official announcements are excluded. Verdicts: `allowed` means the
