@@ -36,7 +36,8 @@ def main() -> int:
     if not a.dry_run:
         print(f"threads per cell process: {limit_threads(min(a.parallel, len(cells)))} (so that parallel cells do not starve each other)")
     res = run_cells(cells, parallel=a.parallel, allow_unfrozen=a.allow_unfrozen, dry_run=a.dry_run)
-    print(f"\nskipped {len(res['skipped'])}, ran {len(res['ran'])}, failed {len(res['failed'])}, refused {len(res['refused'])}")
+    print(f"\nskipped {len(res['skipped'])}, ran {len(res['ran'])}, failed {len(res['failed'])}, refused {len(res['refused'])}, "
+          f"busy (run by another runner) {len(res['busy'])}")
     return 1 if res["failed"] or res["refused"] else 0
 
 

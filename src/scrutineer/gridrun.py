@@ -10,6 +10,7 @@ half-way is run again from scratch in a new run directory (a partial run cannot 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -92,6 +93,38 @@ def limit_threads(parallel: int, cpus: int | None = None) -> int:
     return n
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def acquire(lock: Path) -> bool:
+    """Take the lock of a cell (a file holding our pid). False if another live process holds it: two runners must never run the
+    same cell, which would run it twice and spend twice. A lock left by a process that died is taken over."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                holder = int(lock.read_text().strip() or 0)
+            except (ValueError, OSError):
+                holder = 0
+            if holder and holder != os.getpid() and _alive(holder):
+                return False
+            lock.unlink(missing_ok=True)  # stale: its owner is gone
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
 Launch = Callable[[Cell, Path, bool], int]
 
 
@@ -120,7 +153,7 @@ def run_cells(cells: list[Cell], *, parallel: int = 1, allow_unfrozen: bool = Fa
               expected: Callable[[Cell], int] = expected_records, out: Callable[[str], None] = print) -> dict[str, list[str]]:
     """Run the cells that are not complete. Returns the cell names by outcome: skipped, ran, failed, refused."""
     todo: list[Cell] = []
-    result: dict[str, list[str]] = {"skipped": [], "ran": [], "failed": [], "refused": []}
+    result: dict[str, list[str]] = {"skipped": [], "ran": [], "failed": [], "refused": [], "busy": []}
     for c in cells:
         st, d = status(c, expected(c), runs_dir)
         out(f"{c.name}: {st}" + (f" ({d.name})" if d else "") + (" -> run" if st != "complete" else " -> skip"))
@@ -132,14 +165,29 @@ def run_cells(cells: list[Cell], *, parallel: int = 1, allow_unfrozen: bool = Fa
         return result
     out(f"\nrunning {len(todo)} cells, {parallel} at a time; logs in {logs_dir}")
 
-    def one(c: Cell) -> tuple[Cell, int, float]:
+    def one(c: Cell) -> tuple[Cell, int | None, float]:
         t0 = time.time()
-        out(f"  start  {c.name}")
-        rc = launch(c, logs_dir / f"{c.name}.log", allow_unfrozen)
-        return c, rc, time.time() - t0
+        if status(c, expected(c), runs_dir)[0] == "complete":  # finished meanwhile, e.g. by another runner
+            return c, None, 0.0
+        lock = logs_dir / f"{c.name}.lock"
+        if not acquire(lock):
+            return c, -1, 0.0
+        try:
+            out(f"  start  {c.name}")
+            return c, launch(c, logs_dir / f"{c.name}.log", allow_unfrozen), time.time() - t0
+        finally:
+            lock.unlink(missing_ok=True)
 
     with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool:
         for c, rc, secs in pool.map(one, todo):
+            if rc is None:
+                result["skipped"].append(c.name)
+                out(f"  skip   {c.name}: already complete")
+                continue
+            if rc == -1 and secs == 0.0:
+                result["busy"].append(c.name)
+                out(f"  BUSY   {c.name}: another runner is running this cell; not started twice")
+                continue
             st, d = status(c, expected(c), runs_dir)
             if rc == 0 and st == "complete":
                 result["ran"].append(c.name)

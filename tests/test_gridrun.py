@@ -68,7 +68,7 @@ def test_complete_cells_are_skipped_the_rest_run_and_failures_do_not_stop_the_ot
     lines: list[str] = []
     res = run_cells([done, ok, bad, frozen], launch=launch, runs_dir=runs, logs_dir=logs, expected=lambda c: 6, out=lines.append)
     assert launched == [ok.name, bad.name, frozen.name]  # the complete cell was not launched; one failure did not stop the next
-    assert res == {"skipped": [done.name], "ran": [ok.name], "failed": [bad.name], "refused": [frozen.name]}
+    assert res == {"skipped": [done.name], "ran": [ok.name], "failed": [bad.name], "refused": [frozen.name], "busy": []}
     text = "\n".join(lines)
     assert "REFUSED grid_m_single_orchestrator" in text and "no freeze" in text and "FAILED  grid_m_single_verifier" in text
     # running the same command again skips what finished and retries the rest
@@ -122,3 +122,48 @@ def test_parallel_cells_share_the_cores_instead_of_each_taking_all(monkeypatch) 
     monkeypatch.setenv("OMP_NUM_THREADS", "3")  # an explicit setting by the user wins
     limit_threads(4, cpus=20)
     assert os.environ["OMP_NUM_THREADS"] == "3"
+
+
+def test_two_runners_never_run_the_same_cell(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    from scrutineer.gridrun import acquire
+
+    runs, logs = tmp_path / "runs", tmp_path / "logs"
+    runs.mkdir()
+    c = cell("grid_m_single")
+    lock = logs / f"{c.name}.lock"
+    assert acquire(lock) and lock.read_text() == str(os.getpid())
+    assert acquire(lock)  # our own lock is not a conflict for us
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])  # a live process holding the cell
+    try:
+        lock.write_text(str(other.pid))
+        launched: list[str] = []
+        res = run_cells([c], launch=lambda *a: launched.append("x") or 0, runs_dir=runs, logs_dir=logs, expected=lambda x: 6, out=lambda s: None)
+        assert launched == [] and res["busy"] == [c.name] and lock.read_text() == str(other.pid)  # not started, lock untouched
+    finally:
+        other.kill()
+        other.wait()
+    # the holder died: its stale lock is taken over, and the lock is released after the run
+    res = run_cells([c], launch=lambda cc, log, allow: (make_run(runs, cc, n=6), 0)[1], runs_dir=runs, logs_dir=logs, expected=lambda x: 6,
+                    out=lambda s: None)
+    assert res["ran"] == [c.name] and not lock.exists()
+
+
+def test_a_cell_that_finished_while_waiting_is_not_launched_again(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    a, b = cell("grid_m_closed_book", setup="closed_book"), cell("grid_m_single")
+    launched: list[str] = []
+
+    def launch(c: Cell, log: Path, allow: bool) -> int:
+        launched.append(c.name)
+        make_run(runs, c, n=6)
+        if c is a:  # while we run a, another runner finishes b
+            make_run(runs, b, n=6, hash8="99998888")
+        return 0
+
+    res = run_cells([a, b], launch=launch, runs_dir=runs, logs_dir=tmp_path / "logs", expected=lambda x: 6, out=lambda s: None)
+    assert launched == [a.name] and res["ran"] == [a.name] and res["skipped"] == [b.name]
