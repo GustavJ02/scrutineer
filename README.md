@@ -162,6 +162,13 @@ cannot: the model answered the old wording, so those questions are excluded and 
 Runs made before this was added (`trace_schema` < 2, i.e. the early Haiku rehearsals) cannot be rescored. `runs/` is not in
 git: **back it up** (for example `tar czf runs-$(date +%F).tgz runs/` to somewhere outside the repo) after every experiment.
 
+## Timing a model on a machine
+`configs/experiments/speedtest_ollama_qwen3.5-9b_single.yaml` runs 6 dev-split questions (tiers 2-4) through `single` with Ollama's
+`qwen3.5:9b` (Q4_K_M, 6.6 GB, fits an 8 GB card; the grid's AWQ build has 12.4 GB of weights and does not). It needs no freeze (dev only).
+`python scripts/speed_summary.py runs/<run>` then prints tokens and calls per question and a least-squares fit of prompt-processing
+and decode speed. It is a timing and token-count calibration only: other quantisation and server than the grid's, so its answers are not
+study data. Set `CUDA_VISIBLE_DEVICES=` for the runner so that the embedding model stays on the CPU and leaves the VRAM to Ollama.
+
 ## Report
 `python scripts/report.py runs/<run> ... [--latest]` writes to `report/` (gitignored: the failure export contains model
 answers): `main_table.{md,tex}` (test split only; verdict accuracy and balanced accuracy (the mean of the per-verdict recalls, tiers 2-4), verdict accuracy without format errors, tier-1 exact match, rule-ID precision and

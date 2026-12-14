@@ -1,0 +1,15 @@
+# SPEED TEST ONLY, never part of the experiment grid. Ollama's qwen3.5:9b (Q4_K_M GGUF, 6.6 GB) so that the 9B can be timed on a
+# consumer GPU: the pinned QuantTrio AWQ build used by the grid has 12.4 GB of weights and does not fit an 8 GB card.
+# Different quantisation and server than the grid, so its answers are not study data; the useful outputs are the tokens the model
+# writes per question and the speed on that machine. Sampling = the Qwen3.5 recommendation for thinking mode.
+name: ollama-qwen3.5-9b-think
+provider: openai_compat
+server: ollama
+model_id: qwen3.5:9b
+base_url: http://localhost:11434      # Ollama's native API root; $SCRUTINEER_OLLAMA_URL overrides it
+base_url_env: SCRUTINEER_OLLAMA_URL
+context_window: 32768                 # sent as num_ctx; lower it (16384) if Ollama has to push layers to the CPU, see the README note
+max_tokens: 8000
+thinking: true
+sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalty: 1.5, repetition_penalty: 1.0}
+timeout_s: 1800
