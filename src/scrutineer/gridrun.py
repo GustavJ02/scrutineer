@@ -74,6 +74,24 @@ def status(cell: Cell, expected_records: int, runs_dir: Path = ROOT / "runs") ->
     return "partial", dirs[-1]
 
 
+def thread_budget(parallel: int, cpus: int) -> int:
+    """Threads per cell process. Every process embeds queries with torch, which by default uses all cores; several processes doing
+    that at once oversubscribe the machine and (OpenMP threads spin while they wait) crawl: four cells on 20 cores sat at a load
+    average of 57 and produced nothing in six minutes. Each cell gets its share of the cores."""
+    return max(1, cpus // max(1, parallel))
+
+
+def limit_threads(parallel: int, cpus: int | None = None) -> int:
+    """Cap the numeric-library threads of this process and of every cell process it launches (they inherit the environment)."""
+    import os
+
+    n = thread_budget(parallel, cpus or os.cpu_count() or 1)
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        os.environ.setdefault(var, str(n))
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    return n
+
+
 Launch = Callable[[Cell, Path, bool], int]
 
 

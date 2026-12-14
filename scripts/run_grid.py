@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from scrutineer.gridrun import all_cells, run_cells, select
+from scrutineer.gridrun import all_cells, limit_threads, run_cells, select
 
 
 def main() -> int:
@@ -33,6 +33,8 @@ def main() -> int:
     if not cells:
         print("no cell matches")
         return 1
+    if not a.dry_run:
+        print(f"threads per cell process: {limit_threads(min(a.parallel, len(cells)))} (so that parallel cells do not starve each other)")
     res = run_cells(cells, parallel=a.parallel, allow_unfrozen=a.allow_unfrozen, dry_run=a.dry_run)
     print(f"\nskipped {len(res['skipped'])}, ran {len(res['ran'])}, failed {len(res['failed'])}, refused {len(res['refused'])}")
     return 1 if res["failed"] or res["refused"] else 0

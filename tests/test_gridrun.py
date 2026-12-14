@@ -107,3 +107,18 @@ def test_allow_unfrozen_is_passed_on(tmp_path: Path) -> None:
     run_cells([cell()], allow_unfrozen=True, launch=lambda c, log, allow: seen.append(allow) or 1, runs_dir=tmp_path,
               logs_dir=tmp_path / "l", expected=lambda c: 6, out=lambda s: None)
     assert seen == [True]
+
+
+def test_parallel_cells_share_the_cores_instead_of_each_taking_all(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import os
+
+    from scrutineer.gridrun import limit_threads, thread_budget
+
+    assert [thread_budget(p, 20) for p in (1, 2, 4, 9, 40)] == [20, 10, 5, 2, 1]  # never below one thread
+    for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "TOKENIZERS_PARALLELISM"):
+        monkeypatch.delenv(var, raising=False)
+    assert limit_threads(4, cpus=20) == 5
+    assert os.environ["OMP_NUM_THREADS"] == os.environ["MKL_NUM_THREADS"] == "5" and os.environ["TOKENIZERS_PARALLELISM"] == "false"
+    monkeypatch.setenv("OMP_NUM_THREADS", "3")  # an explicit setting by the user wins
+    limit_threads(4, cpus=20)
+    assert os.environ["OMP_NUM_THREADS"] == "3"
