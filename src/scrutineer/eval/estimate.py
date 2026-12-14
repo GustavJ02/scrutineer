@@ -29,13 +29,25 @@ class Profile:
     output_tokens: float
     llm_calls: float
     source: str  # the run it was measured in
+    model: str = ""  # the model it was measured on
 
 
-def load_profiles(path: Path = ESTIMATES_PATH) -> dict[str, Profile]:
+def load_profiles(path: Path = ESTIMATES_PATH, model: str | None = None) -> dict[str, Profile]:
+    """Token profiles per setup. ``profiles`` in the file is keyed by model; for ``model`` its own measurements are used and any
+    setup it lacks falls back to the default model's (a proxy, and the estimate says so)."""
     if not path.exists():
         return {}
     data = yaml.safe_load(path.read_text()) or {}
-    return {k: Profile(v["input_tokens"], v["output_tokens"], v["llm_calls"], v.get("run", "")) for k, v in data.get("profiles", {}).items()}
+    by_model: dict[str, dict[str, Any]] = data.get("profiles", {})
+
+    def build(name: str) -> dict[str, Profile]:
+        return {k: Profile(v["input_tokens"], v["output_tokens"], v["llm_calls"], v.get("run", ""), name)
+                for k, v in by_model.get(name, {}).items()}
+
+    out = build(data.get("default_model", ""))
+    if model:
+        out.update(build(model))
+    return out
 
 
 def setup_key(setup: str | None, system_name: str, model_effort: str | None) -> str:
@@ -50,7 +62,7 @@ def per_question(key: str, samples: int, profiles: dict[str, Profile]) -> Profil
     """The measured profile of a setup; self-consistency is k independent runs of ``single``, so k times its profile."""
     if key == "single_self_consistency":
         base = profiles.get("single")
-        return Profile(base.input_tokens * samples, base.output_tokens * samples, base.llm_calls * samples, base.source) if base else None
+        return Profile(base.input_tokens * samples, base.output_tokens * samples, base.llm_calls * samples, base.source, base.model) if base else None
     return profiles.get(key)
 
 
@@ -63,8 +75,8 @@ def estimate(n_questions: int, repeats: int, key: str, samples: int, model: Mode
     in_tok = runs * prof.input_tokens
     out_tok = runs * prof.output_tokens * model.est_output_multiplier
     calls = runs * prof.llm_calls
-    est: dict[str, Any] = {"setup_key": key, "runs": runs, "input_tokens": in_tok, "output_tokens": out_tok, "calls": calls,
-                           "profile_run": prof.source, "output_multiplier": model.est_output_multiplier,
+    est: dict[str, Any] = {"model": model.model_id, "setup_key": key, "runs": runs, "input_tokens": in_tok, "output_tokens": out_tok, "calls": calls,
+                           "profile_run": prof.source, "profile_model": prof.model, "output_multiplier": model.est_output_multiplier,
                            "per_run": {"input": prof.input_tokens, "output": prof.output_tokens * model.est_output_multiplier,
                                        "calls": prof.llm_calls}}
     if model.provider == "anthropic":
@@ -89,7 +101,9 @@ def render(est: dict[str, Any] | None, key: str) -> str:
         return f"{x / 1e6:.2f}M" if x >= 1e6 else f"{x / 1e3:.0f}k"
 
     p = est["per_run"]
-    lines = [f"  estimate (token profile measured on Haiku in {est['profile_run']}; a proxy for other models):",
+    same = est["profile_model"] == est.get("model")
+    lines = [f"  estimate (token profile measured on {est['profile_model'] or 'another model'} in {est['profile_run']}"
+             + ("" if same else "; a proxy for this model") + "):",
              f"    {est['runs']} runs x ({p['input'] / 1e3:.1f}k in, {p['output'] / 1e3:.1f}k out, {p['calls']:.1f} LLM calls) = "
              f"{m(est['input_tokens'])} input tokens, {m(est['output_tokens'])} output tokens (incl. thinking), {est['calls']:,.0f} calls"]
     if est["output_multiplier"] != 1.0:

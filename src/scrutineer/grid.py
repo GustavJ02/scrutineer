@@ -59,7 +59,6 @@ def plan(stage: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str,
     from .agents.systems import SystemConfig
     from .llm.base import ModelConfig
 
-    profiles = load_profiles()
     cells: list[dict[str, Any]] = []
     for name in experiments(load_yaml(GRID_PATH)):
         exp = ExperimentConfig(**load_yaml(CONFIGS / "experiments" / f"{name}.yaml"))
@@ -68,6 +67,7 @@ def plan(stage: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str,
         model = ModelConfig(**load_named("models", exp.model, exp.overrides.get("model")))
         system = SystemConfig(**load_named("systems", exp.system, exp.overrides.get("system")))
         key = setup_key(exp.setup, system.name, model.effort)
+        profiles = load_profiles(model=model.model_id)
         est = estimate(len(select_questions(exp)), exp.repeats, key, system.samples, model, exp.concurrency, exp.budget_usd, profiles)
         cells.append({"name": name, "stage": exp.stage, "model": exp.model, "setup": key, "repeats": exp.repeats,
                       "local": model.provider != "anthropic", "estimate": est})

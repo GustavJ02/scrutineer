@@ -1,36 +1,68 @@
 note: Measured tokens and LLM calls per question (all tiers, thinking included in
-  output). One model only, so a proxy for other models. Regenerate with scripts/make_estimates.py.
-  single_self_consistency is derived as k x single.
-measured_on:
-- claude-haiku-5-5
+  output), per model. A model without its own profile uses default_model's as a proxy.
+  Regenerate with scripts/make_estimates.py. single_self_consistency is derived as
+  k x single.
+default_model: claude-haiku-5-5
 profiles:
-  closed_book:
-    input_tokens: 1293
-    output_tokens: 919
-    llm_calls: 1.0
-    n_records: 20
-    run: 20261201T132915Z_seed_closed_book_haiku_08bd7236
-  single:
-    input_tokens: 16985
-    output_tokens: 941
-    llm_calls: 3.45
-    n_records: 20
-    run: 20261201T132951Z_seed_single_haiku_02883cd0
-  single_high_effort:
-    input_tokens: 32245
-    output_tokens: 1562
-    llm_calls: 4.45
-    n_records: 20
-    run: 20261209T152016Z_seed_single_high_effort_haiku_b10dad25
-  single_orchestrator:
-    input_tokens: 40616
-    output_tokens: 2547
-    llm_calls: 7.95
-    n_records: 20
-    run: 20261209T153304Z_seed_single_orchestrator_haiku_9c3cf536
-  single_verifier:
-    input_tokens: 36568
-    output_tokens: 2251
-    llm_calls: 6.8
-    n_records: 20
-    run: 20261201T134956Z_seed_single_verifier_haiku_c800a656
+  claude-haiku-5-5:
+    closed_book:
+      input_tokens: 1438
+      output_tokens: 905
+      llm_calls: 1.0
+      n_records: 22
+      run: 20261209T175050Z_seed_closed_book_haiku_f9915ad1
+    single:
+      input_tokens: 16444
+      output_tokens: 896
+      llm_calls: 3.45
+      n_records: 22
+      run: 20261214T222842Z_seed_single_haiku_809af460
+    single_high_effort:
+      input_tokens: 28954
+      output_tokens: 1266
+      llm_calls: 4.59
+      n_records: 22
+      run: 20261209T175050Z_seed_single_high_effort_haiku_0a058487
+    single_orchestrator:
+      input_tokens: 37160
+      output_tokens: 2294
+      llm_calls: 7.68
+      n_records: 22
+      run: 20261214T222842Z_seed_single_orchestrator_haiku_5ecfca2d
+    single_verifier:
+      input_tokens: 36333
+      output_tokens: 1943
+      llm_calls: 7.23
+      n_records: 22
+      run: 20261209T175050Z_seed_single_verifier_haiku_2760c1a8
+  claude-sonnet-5-5:
+    closed_book:
+      input_tokens: 1438
+      output_tokens: 480
+      llm_calls: 1.0
+      n_records: 22
+      run: 20261214T224705Z_seed_closed_book_sonnet_3be92810
+    single:
+      input_tokens: 9560
+      output_tokens: 427
+      llm_calls: 2.82
+      n_records: 22
+      run: 20261214T224705Z_seed_single_sonnet_f3faac48
+    single_high_effort:
+      input_tokens: 14394
+      output_tokens: 551
+      llm_calls: 3.23
+      n_records: 22
+      run: 20261214T224705Z_seed_single_high_effort_sonnet_600cf341
+    single_orchestrator:
+      input_tokens: 39232
+      output_tokens: 1361
+      llm_calls: 8.14
+      n_records: 22
+      run: 20261214T224705Z_seed_single_orchestrator_sonnet_0113f08b
+    single_verifier:
+      input_tokens: 17060
+      output_tokens: 814
+      llm_calls: 4.95
+      n_records: 22
+      run: 20261214T224705Z_seed_single_verifier_sonnet_4425eb1f

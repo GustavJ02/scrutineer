@@ -162,7 +162,7 @@ def run_experiment(
         print(f"{exp.name}: {len(questions)} questions x {exp.repeats} repeats = {n_tasks} runs "
               f"(model {exp.model}, setup {key}); peak simultaneous API calls ~ {peak}; no API calls made")
         print(render(estimate(len(questions), exp.repeats, key, plan_system.samples, plan_model, exp.concurrency, exp.budget_usd,
-                              load_profiles()), key))
+                              load_profiles(model=plan_model.model_id)), key))
         db = ROOT / "data" / "rulebook.db"
         if db.exists():
             fs = check_freeze(None, open_rules(db), freeze_file or FREEZE_PATH)

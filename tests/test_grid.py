@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 import scrutineer.eval.runner as runner
 from scrutineer.agents.systems import SystemConfig
@@ -141,13 +142,14 @@ def test_dry_run_prints_the_plan_and_the_estimate_without_calling_anything(monke
     monkeypatch.setattr(runner, "build_llm", lambda cfg: pytest.fail("a dry run must not build an LLM"))
     out_none = run_experiment(CONFIGS / "experiments" / "grid_claude-haiku-5-5_single.yaml", dry_run=True)
     text = capsys.readouterr().out
-    assert out_none is None and "7 questions x 3 repeats = 21 runs" in text and "estimate (token profile measured on Haiku" in text
+    assert out_none is None and "7 questions x 3 repeats = 21 runs" in text and "estimate (token profile measured on claude-haiku-5-5 in" in text and "a proxy for this model" not in text
     assert "cost: $" in text and "UNVERIFIED" not in text  # the Claude prices were checked against the price page on 2026-12-14
     if (CONFIGS.parent / "data" / "rulebook.db").exists():  # the dry run also reports the prompt freeze
         assert "prompt freeze:" in text and "7 of these questions are test split" in text
     run_experiment(CONFIGS / "experiments" / "grid_qwen3.5-27b-awq-think_single_self_consistency.yaml", dry_run=True)
     text = capsys.readouterr().out
     assert "runtime" in text and "peak simultaneous API calls ~ 6" in text and "UNMEASURED multiplier of 2.0" in text
+    assert "a proxy for this model" in text  # the local models have no profile of their own: the default model's is used
 
 
 def test_grid_plan_totals_a_pass_from_the_same_estimator_as_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,3 +165,22 @@ def test_grid_plan_totals_a_pass_from_the_same_estimator_as_dry_run(monkeypatch:
     assert len(cells_all) == 25 and {(t["local"], t["stage"]) for t in totals_all} == {(False, "all"), (True, "first"), (True, "second")}
     api = next(t for t in totals_all if not t["local"])
     assert api["cost_usd"] == pytest.approx(sum(c["estimate"]["cost_usd"] for c in cells_all if not c["local"])) and api["runs"] == 10 * 10 * 3
+
+
+def test_profiles_are_per_model_with_the_default_model_as_the_fallback(tmp_path: Path) -> None:
+    from scrutineer.eval.estimate import load_profiles
+
+    f = tmp_path / "estimates.yaml"
+    f.write_text(yaml.safe_dump({"default_model": "a", "profiles": {
+        "a": {"single": {"input_tokens": 100, "output_tokens": 10, "llm_calls": 3, "run": "ra"},
+              "closed_book": {"input_tokens": 5, "output_tokens": 5, "llm_calls": 1, "run": "ra"}},
+        "b": {"single": {"input_tokens": 60, "output_tokens": 4, "llm_calls": 2, "run": "rb"}}}}))
+    for_b = load_profiles(f, "b")
+    assert (for_b["single"].input_tokens, for_b["single"].model, for_b["single"].source) == (60, "b", "rb")  # b's own measurement
+    assert (for_b["closed_book"].input_tokens, for_b["closed_book"].model) == (5, "a")  # not measured on b: the default's, as a proxy
+    assert load_profiles(f, "other")["single"].input_tokens == 100 and load_profiles(f)["single"].model == "a"
+    assert load_profiles(tmp_path / "missing.yaml", "b") == {}
+    e = estimate(10, 1, "single", 3, api_model(model_id="b"), 4, None, for_b)
+    assert e is not None and e["profile_model"] == "b" and "a proxy" not in render(e, "single")
+    e2 = estimate(10, 1, "closed_book", 3, api_model(model_id="b"), 4, None, for_b)
+    assert e2 is not None and "a proxy for this model" in render(e2, "closed_book")
