@@ -5,7 +5,13 @@ temperature: 0.0
 send_temperature: false
 effort: medium
 max_tokens: 16000
-# UNVERIFIED prices, USD per million tokens (cached table, 2026-11-03); prices are higher beyond 100K-token
-# prompts, which we never reach. Set pricing_verified: true only after checking. Tokens are the primary metric.
+# Prices in USD per million tokens, checked 2026-12-14 against https://platform.claude.com/docs/en/about-claude/pricing (the page carries no date): input 0.10, output 0.50,
+# cache hit 0.01, cache write 0.125 (5-minute). Haiku 5.5 prompts over 100,000 tokens cost more (input 0.50, output 2.50);
+# that tier is not modelled because our largest measured prompt is about 26k tokens. The page does not mention thinking tokens
+# separately; the API counts them inside output_tokens, which is what we cost. After the first runs, reconcile our token-derived
+# cost with the billed amount in the console. Tokens remain the primary metric.
 pricing: {input: 0.1, output: 0.5, cache_read: 0.01, cache_write: 0.125}
-pricing_verified: false
+pricing_verified: true
+# Ask the API for the thinking summary: without it the thinking blocks come back with empty text and the reasoning is lost.
+# Display only: same tokens and same answers (checked on a probe), no extra cost.
+thinking_display: summarized

@@ -33,6 +33,9 @@ class ModelConfig(BaseModel):
     temperature: float | None = 0.0
     send_temperature: bool = False  # Anthropic rejects temperature on current models, so off by default
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None  # Anthropic only
+    # Anthropic only: whether the API returns the thinking text. By default the thinking blocks come back with empty text (only a
+    # signature), so the reasoning is not in the trace; "summarized" returns a summary. Display only: tokens and answers are unchanged.
+    thinking_display: Literal["summarized", "omitted"] | None = None
     strict_tools: bool = True  # Anthropic strict tool schemas for submit_answer
     max_tokens: int = 16000
     timeout_s: float = 600.0

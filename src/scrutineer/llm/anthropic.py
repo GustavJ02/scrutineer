@@ -97,6 +97,8 @@ class AnthropicLLM(LLM):
         if temperature_sent:
             # The current SDK has no `temperature` keyword; extra_body lets us probe the raw API behaviour.
             params["extra_body"] = {"temperature": c.temperature}
+        if c.thinking_display:
+            params.setdefault("extra_body", {})["thinking"] = {"type": "adaptive", "display": c.thinking_display}
         api_tools = to_api_tools(tools, c.strict_tools)
         if api_tools:
             params["tools"] = api_tools

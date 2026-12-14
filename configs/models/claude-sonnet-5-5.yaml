@@ -5,7 +5,12 @@ temperature: 0.0        # kept for documentation; the Anthropic API rejects it, 
 send_temperature: false
 effort: medium
 max_tokens: 16000
-# UNVERIFIED prices, USD per million tokens (from a cached price table, 2026-11-03). Set pricing_verified: true
-# only after checking them; until then cost columns are labelled unverified. Tokens are the primary metric.
+# Prices in USD per million tokens, checked 2026-12-14 against https://platform.claude.com/docs/en/about-claude/pricing (the page carries no date): input 2, output 10,
+# cache hit 0.10, cache write 2.50 (5-minute). Sonnet 5.5 has no long-prompt premium on that page. The page does not mention thinking
+# tokens separately; the API counts them inside output_tokens, which is what we cost. After the first runs, reconcile our
+# token-derived cost with the billed amount in the console. Tokens remain the primary metric.
 pricing: {input: 2.0, output: 10.0, cache_read: 0.1, cache_write: 2.5}
-pricing_verified: false
+pricing_verified: true
+# Ask the API for the thinking summary: without it the thinking blocks come back with empty text and the reasoning is lost.
+# Display only: same tokens and same answers (checked on a probe), no extra cost.
+thinking_display: summarized
