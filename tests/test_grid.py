@@ -142,7 +142,7 @@ def test_dry_run_prints_the_plan_and_the_estimate_without_calling_anything(monke
     out_none = run_experiment(CONFIGS / "experiments" / "grid_claude-haiku-5-5_single.yaml", dry_run=True)
     text = capsys.readouterr().out
     assert out_none is None and "7 questions x 3 repeats = 21 runs" in text and "estimate (token profile measured on Haiku" in text
-    assert "cost: $" in text and "UNVERIFIED prices" in text
+    assert "cost: $" in text and "UNVERIFIED" not in text  # the Claude prices were checked against the price page on 2026-12-14
     if (CONFIGS.parent / "data" / "rulebook.db").exists():  # the dry run also reports the prompt freeze
         assert "prompt freeze:" in text and "7 of these questions are test split" in text
     run_experiment(CONFIGS / "experiments" / "grid_qwen3.5-27b-awq-think_single_self_consistency.yaml", dry_run=True)

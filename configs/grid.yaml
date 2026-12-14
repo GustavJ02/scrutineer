@@ -30,10 +30,13 @@ groups:
     models: [claude-sonnet-5-5, claude-haiku-5-5]
     concurrency: 4
     concurrency_by_setup: {single_orchestrator: 1}
-    # Safety stops per experiment, about 1.5x the Sonnet estimate of `scripts/grid_plan.py` (112 test questions, UNVERIFIED prices,
-    # Haiku token proxy): a cap that is hit leaves a cell with incomplete repeats, so keep headroom; --dry-run warns if an estimate
-    # exceeds its cap.
-    budget_usd: {closed_book: 8.0, single: 22.0, single_verifier: 50.0, single_orchestrator: 55.0, single_high_effort: 42.0}
+    # Safety stops per experiment (USD). The API credits (480 USD, expiring at the end of December 2026, about 460 left on
+    # 2026-12-14) leave room for generous caps: Sonnet about 2.5x the estimate of `scripts/grid_plan.py` (134 questions, Haiku
+    # token proxy: Sonnet may use more tokens), Haiku far above its estimate. Hitting a cap would leave a cell with incomplete
+    # repeats, so keep headroom; --dry-run warns if an estimate exceeds its cap. If every cap were reached the total would be 407.
+    budget_usd:
+      claude-sonnet-5-5: {closed_book: 12.0, single: 45.0, single_verifier: 95.0, single_orchestrator: 105.0, single_high_effort: 80.0}
+      claude-haiku-5-5: {closed_book: 5.0, single: 10.0, single_verifier: 20.0, single_orchestrator: 20.0, single_high_effort: 15.0}
     passes:
       all: {repeats: 3, setups: [closed_book, single, single_verifier, single_orchestrator, single_high_effort]}
   local:   # open-weight models behind vLLM, all 4-bit AWQ: compute control = self-consistency (k = 3 samples of `single`)

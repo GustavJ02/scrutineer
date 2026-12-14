@@ -28,12 +28,13 @@ def experiments(grid: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 for setup in p["setups"]:
                     if setup not in grid["setups"]:
                         raise ValueError(f"group {gname}: unknown setup {setup!r}")
+                    caps = budget.get(model, budget) if isinstance(budget, dict) else budget  # per model, or one table for all
                     exp: dict[str, Any] = {
                         "name": experiment_name(model, setup), "stage": stage, "setup": setup, "model": model,
                         "system": grid["setups"][setup]["system"], "retrieval": grid.get("retrieval", "default"),
                         "benchmark": list(grid["benchmark"]), "statuses": grid.get("statuses"), "repeats": p["repeats"],
                         "concurrency": g.get("concurrency_by_setup", {}).get(setup, g["concurrency"]),
-                        "budget_usd": budget.get(setup) if isinstance(budget, dict) else budget,
+                        "budget_usd": caps.get(setup) if isinstance(caps, dict) else caps,
                         "overrides": grid["setups"][setup].get("overrides", {}),
                     }
                     if exp["name"] in out:
@@ -73,7 +74,8 @@ def plan(stage: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str,
     totals: dict[tuple[bool, str | None], dict[str, Any]] = {}
     for c in cells:
         t = totals.setdefault((c["local"], c["stage"]), {"local": c["local"], "stage": c["stage"], "cells": 0, "runs": 0,
-                                                         "cost_usd": 0.0, "hours": 0.0, "missing": 0, "over_budget": 0})
+                                                         "cost_usd": 0.0, "hours": 0.0, "missing": 0, "over_budget": 0,
+                                                         "prices_verified": True})
         t["cells"] += 1
         e = c["estimate"]
         if e is None:
@@ -83,4 +85,5 @@ def plan(stage: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str,
         t["cost_usd"] += e.get("cost_usd", 0.0)
         t["hours"] += e.get("single_stream_hours", 0.0)
         t["over_budget"] += bool(e.get("over_budget"))
+        t["prices_verified"] = t.get("prices_verified", True) and bool(e.get("pricing_verified", not c["local"]))
     return cells, list(totals.values())

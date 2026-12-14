@@ -13,10 +13,10 @@ SEED = ROOT / "benchmark" / "questions" / "seed.jsonl"
 DB = ROOT / "data" / "rulebook.db"
 
 
-def test_seed_is_all_claude_draft_never_verified() -> None:
+def test_seed_is_all_claude_drafted() -> None:
     qs = load_questions([SEED])
     assert len(qs) == 22  # 20 drafted, t4-04 dropped, 3 deferral questions added
-    assert {q.status for q in qs} == {"draft"}  # only the author marks questions verified
+    assert {q.status for q in qs} <= {"draft", "verified"}  # the author, and only the author, sets verified (by hand, not by a tool)
     assert {q.source for q in qs} == {"claude_draft"}
     assert {q.tier for q in qs} == {1, 2, 3, 4}
 

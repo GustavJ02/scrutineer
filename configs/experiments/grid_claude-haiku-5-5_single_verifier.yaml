@@ -9,5 +9,5 @@ benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, be
 statuses: [verified]
 repeats: 3
 concurrency: 4
-budget_usd: 50.0
+budget_usd: 20.0
 overrides: {}
