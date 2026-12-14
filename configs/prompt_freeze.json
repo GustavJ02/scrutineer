@@ -1,0 +1,45 @@
+{
+  "frozen_at": "2026-12-14T23:02:46+00:00",
+  "commit": "ea104ea38840de46329e59a088a2381e20f2d0ba",
+  "frozen_hash": "655144391b98ad441f5d463477c751aa9ed3c9fc614af19eab2b84006fe31970",
+  "prompts": {
+    "closed_book": "48b35fa5f5fc56746e95d7bfa5669372e0cbcd4062829417f1efebcaa0c774c3",
+    "merger": "ac478e94463ec0abc5b3f0d853cfef0e15428ac292ef56052f74d0e47b8ef028",
+    "orchestrator": "20abcfb890b1e8dbcb18120c8ef06bbf4617afd0f9dd024b1a16cc29ea52cf93",
+    "single": "f82fe5e19763632e3ffae63c72a0c3cf29a68701b112f17c4d9535eb8f91a4c4",
+    "specialist:A": "23634db702c19c12a293bfa3006b72b293074c7d97944c57ab99d5d423995ff1",
+    "specialist:CV": "0a4da9d214755c5ab220983bde2b67fabe32813ee7694f03a87d60e8d77657d0",
+    "specialist:D": "3f625fd853b3dc5f97bffc48dc8d4ce9c5d16b9cbad641cd64f0229d372716d6",
+    "specialist:EV": "a375ffb0405e9d7b4ce56c4f16e8bce99a592ee1fb64511c378ca0c69049d100",
+    "specialist:IN": "f84d98a51aab6495f82bb4c8a2e0a4522d12608c7711026726b9e98ef0d7d04c",
+    "specialist:S": "6fd2461465e5c306eba27455c775ab7d635578f1ebd647302792806dea35c86c",
+    "specialist:T": "d5bc5f6a12f5f0e70874a9926c77b74be8956e2728c01a81f61ee2285fce9a91",
+    "verifier": "e66abe38f538e77a2416c309e22951b53ff514b20340327a8a0abd459ed25106"
+  },
+  "tools": {
+    "follow_refs": "ee421f546751216e6ce13a6fead84d4b2929711766c39761ee212a196809a7c8",
+    "get_rule": "dc441aaa5bcebc9bd655ac81d7b2bbe4c6b3c3f3f3d422af10995493ccbf3d41",
+    "search_rules": "1f09cf4ecbcf40b27d65a762c0ffea6063eef16420b66e8c099ccf69138b13bb",
+    "search_rules:restricted:A": "2518761642684cfd79757ddc3fd53181530cd39ffb446645301d3b2e6d6454dc",
+    "search_rules:restricted:CV": "f8626d2fd37832cd76785e3a7b33d960c641598d81f317eb9621a0c8948ee298",
+    "search_rules:restricted:D": "98db7c647e4639f07b779d571e23ed93cd570d885cd1286e58b1a3f7cbc83da2",
+    "search_rules:restricted:EV": "74d502bf0d7cef9c4de620191e86212b80a0c3754288e72439023c3da6388ad1",
+    "search_rules:restricted:IN": "83cb5adb377718ec30166d766926439e7f03efbcf6337b6105a4bc585dda0f0b",
+    "search_rules:restricted:S": "e421d32bca286464020b6254cdb24f478885431015545129e46b77a863cee565",
+    "search_rules:restricted:T": "47959d37eddfdfa89130feda23bfe69454c5b2dc6691aa72db44c704abbc6f78",
+    "submit_answer": "f274f8b59e62c8a4edb285b07728d74b5d07c7807684e036e45e810deaf17ac7",
+    "submit_answer:specialist": "50df2c907eaf03aa5f67151dc894260d2ef2ddffee979495a05a91f239e52668",
+    "submit_review": "72b4b6ea7979740020041876c05a2bde54742ef9fc068ea0dc4652fbeaf65a61",
+    "submit_routing": "f0230510230a03f743e36d82af5548000aeee6f533d094544e9028d3184091f4"
+  },
+  "index_fingerprint": "cdcb4f3cf2963eeaf89ed6a4b3ed822de36bd31a97d0938c3a96ddfdd8b218b4",
+  "index_meta": {
+    "pdf_sha256": "e52d77dc117eef8f70534b680be458ce4e185d37188efe94c21ff5a8e9033ca0",
+    "rulebook_version": "FS-2027-v1.1",
+    "embeddings_sha256": "361929b1d97947427e7dfc1cf232fa7ddef85a6f80086a0299f4ca48e37405d8",
+    "embedding_settings": "{\"bm25_top_n\": 50, \"default_k\": 5, \"dense_top_n\": 50, \"device\": \"cpu\", \"embedding_model\": \"intfloat/e5-base-v2\", \"embedding_revision\": \"f52bf8ec8c7124536f0efb74aca902b2995e5bcd\", \"expand_abbreviations\": true, \"max_k\": 10, \"max_seq_length\": 512, \"passage_prefix\": \"passage: \", \"query_prefix\": \"query: \", \"rrf_k\": 60}",
+    "embedding_versions": "{\"sentence_transformers\": \"6.3.0\", \"torch\": \"2.15.0+cpu\"}",
+    "table_overrides_sha256": "5269d9e48a87424c49df57dc934f2fec60120e40557f73c553efa90699d779ab"
+  },
+  "note": "Hash of every rendered prompt and tool schema, and the index fingerprint. The runner refuses to run test-split questions when the prompts it would send, or the index it would use, differ from these (override: --allow-unfrozen, logged)."
+}
