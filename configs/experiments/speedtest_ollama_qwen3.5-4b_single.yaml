@@ -1,0 +1,14 @@
+name: speedtest_ollama_qwen3.5-4b_single
+# Dev split only (seed.jsonl), tiers 2-4, 6 questions, one repeat: checks the 4B's tool calling and answer format on the question types
+# the grid smoke test did not reach (it ran only the two tier-1 lookups). A timing and behaviour run, not a result. Needs no freeze.
+model: ollama-qwen3.5-4b-think
+system: single
+retrieval: default
+benchmark: [benchmark/questions/seed.jsonl]
+statuses: null
+tiers: [2, 3, 4]
+limit: 6
+repeats: 1
+concurrency: 1
+budget_usd: null
+overrides: {}

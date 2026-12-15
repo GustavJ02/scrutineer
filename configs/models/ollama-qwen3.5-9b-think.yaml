@@ -17,8 +17,9 @@ max_tokens: 8000
 thinking: true
 sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalty: 1.5, repetition_penalty: 1.0}
 timeout_s: 1800
-# --dry-run runtime estimate. Decode speed MEASURED once (speedtest, 6 dev questions, 27% of the model on the CPU): 15.9 tokens/s.
+# --dry-run runtime estimate. Decode speed MEASURED twice: speedtest 15.9 tokens/s (27% of the model on the CPU), grid smoke test 15-18 tokens/s
+# per question (17 pooled).
 # Prefill is near free because Ollama reuses the cached prompt prefix between calls. Output multiplier MEASURED once: 1.21x Haiku.
-est_output_tok_s: 16
+est_output_tok_s: 17
 est_prefill_tok_s: 20000
 est_output_multiplier: 1.2
