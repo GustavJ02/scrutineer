@@ -38,7 +38,7 @@ def test_the_grid_matches_the_target_plan() -> None:
     assert all(c["statuses"] == ["verified"] for c in CELLS.values())  # drafts can never run in the grid
     for c in CELLS.values():
         home = c["model"].startswith("ollama")
-        assert c["repeats"] == (3 if c["model"].startswith("claude") else 1 if home else 2), c["name"]
+        assert c["repeats"] == (3 if c["model"].startswith("claude") else (2 if "4b" in c["model"] else 1) if home else 2), c["name"]
         if home:
             assert c["stage"] == {"single_orchestrator": "multi", "single_self_consistency": "control"}.get(c["setup"], "core"), c["name"]
         else:

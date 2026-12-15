@@ -7,7 +7,7 @@ system: single_orchestrator
 retrieval: default
 benchmark: [benchmark/questions/seed.jsonl, benchmark/questions/batch1.jsonl, benchmark/questions/batch2.jsonl, benchmark/questions/batch3.jsonl]
 statuses: [verified]
-repeats: 1
+repeats: 2
 concurrency: 1
 budget_usd: null
 overrides: {}

@@ -51,16 +51,16 @@ groups:
       # only for all cells at once (a separate run cannot be merged into a cell's table).
       second: {repeats: 2, setups: [single_orchestrator, single_self_consistency]}
   # HOME groups: a consumer GPU (RTX 3060 8 GB) that can run unattended, behind Ollama, thinking on. Two groups so that each model gets
-  # its own repeats. One model server slot (OLLAMA_NUM_PARALLEL=1), so concurrency 1 everywhere. Passes, in the order they should run:
+  # its own repeats (the 4B is 5x faster than the 9B on the 8 GB card, so it gets 2, the 9B 1). One model server slot (OLLAMA_NUM_PARALLEL=1), so concurrency 1 everywhere. Passes, in the order they should run:
   # core = the three cheap setups, multi = the orchestrator, control = self-consistency (the compute control).
   home_4b:
     models: [ollama-qwen3.5-4b-think]
     concurrency: 1
     budget_usd: null
     passes:
-      core: {repeats: 1, setups: [closed_book, single, single_verifier]}
-      multi: {repeats: 1, setups: [single_orchestrator]}
-      control: {repeats: 1, setups: [single_self_consistency]}
+      core: {repeats: 2, setups: [closed_book, single, single_verifier]}
+      multi: {repeats: 2, setups: [single_orchestrator]}
+      control: {repeats: 2, setups: [single_self_consistency]}
   home_9b:
     models: [ollama-qwen3.5-9b-think]
     concurrency: 1

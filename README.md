@@ -192,9 +192,12 @@ done; done
 Check `python scripts/speed_summary.py runs/<run>` for each (output tokens per question, forced step limits, context errors). Then the grid
 (`CUDA_VISIBLE_DEVICES=` keeps the embedding model off the GPU; run it in `tmux`; a re-run skips finished cells):
 ```bash
-systemd-inhibit --what=sleep env CUDA_VISIBLE_DEVICES= python scripts/run_grid.py --group home_4b --stage core
-CUDA_VISIBLE_DEVICES= python scripts/run_grid.py --group home_9b --stage core   # then --stage multi, then --stage control
+for gs in "home_4b core" "home_4b multi" "home_9b core" "home_9b multi" "home_4b control"; do set -- $gs
+  systemd-inhibit --what=sleep env CUDA_VISIBLE_DEVICES= python scripts/run_grid.py --group $1 --stage $2
+done
 ```
+(4B: 2 repeats; 9B: 1 repeat; about 5 + 3 + 10 + 6 + 4 hours single-stream, in that order, so the most useful tables finish first.)
+
 Hours: `python scripts/grid_plan.py --stage core` (the decode speed of the 9B is measured once, the 4B's is a guess).
 
 ## Timing a model on a machine
