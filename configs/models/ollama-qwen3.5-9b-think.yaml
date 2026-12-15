@@ -1,15 +1,25 @@
-# SPEED TEST ONLY, never part of the experiment grid. Ollama's qwen3.5:9b (Q4_K_M GGUF, 6.6 GB) so that the 9B can be timed on a
-# consumer GPU: the pinned QuantTrio AWQ build used by the grid has 12.4 GB of weights and does not fit an 8 GB card.
-# Different quantisation and server than the grid, so its answers are not study data; the useful outputs are the tokens the model
-# writes per question and the speed on that machine. Sampling = the Qwen3.5 recommendation for thinking mode.
+# Qwen3.5-9B as shipped by Ollama (tag qwen3.5:9b, 6.6 GB), thinking on, for the HOME group of the grid (RTX 3060 8 GB desktop that
+# can run unattended for days). Not the AWQ build of the vLLM group: that one has 12.4 GB of weights and does not fit an 8 GB card.
+# Same model family and publisher chain as the 4B (qwen3.5:4b), so within the home group the size is the only thing that changes.
+# NOT PINNED YET: fill in `checkpoint_revision` (the digest from `ollama list`) and `quantization` (from `ollama show qwen3.5:9b`) once
+# checked on the desktop; the desktop's 9B digest on 2026-12-15 was 56671c2ab938 and the laptop's differed (the tag was re-published).
+# Sampling = the Qwen3.5 recommendation for thinking mode (model card); local models never use temperature 0 and no seed is sent.
 name: ollama-qwen3.5-9b-think
 provider: openai_compat
 server: ollama
 model_id: qwen3.5:9b
 base_url: http://localhost:11434      # Ollama's native API root; $SCRUTINEER_OLLAMA_URL overrides it
 base_url_env: SCRUTINEER_OLLAMA_URL
-context_window: 32768                 # sent as num_ctx; lower it (16384) if Ollama has to push layers to the CPU, see the README note
+checkpoint: "ollama:qwen3.5:9b"
+checkpoint_revision: "56671c2ab938"    # digest on the desktop, 2026-12-15 (12 characters as `ollama list` prints it)
+quantization: "UNCHECKED: as shipped by Ollama, see `ollama show qwen3.5:9b`"
+context_window: 32768                 # sent as num_ctx; prompt + max_tokens is checked against it before every call
 max_tokens: 8000
 thinking: true
 sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalty: 1.5, repetition_penalty: 1.0}
 timeout_s: 1800
+# --dry-run runtime estimate. Decode speed MEASURED once (speedtest, 6 dev questions, 27% of the model on the CPU): 15.9 tokens/s.
+# Prefill is near free because Ollama reuses the cached prompt prefix between calls. Output multiplier MEASURED once: 1.21x Haiku.
+est_output_tok_s: 16
+est_prefill_tok_s: 20000
+est_output_multiplier: 1.2

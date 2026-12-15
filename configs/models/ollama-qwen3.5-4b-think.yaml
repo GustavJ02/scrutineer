@@ -1,0 +1,25 @@
+# Qwen3.5-4B as shipped by Ollama (tag qwen3.5:4b, about 3.3 GB), thinking on: the small model of the HOME group of the grid
+# (RTX 3060 8 GB desktop). Fits the GPU completely. Same family as the 9B (ollama-qwen3.5-9b-think), so size is the only difference.
+# NOT PINNED YET: fill in `checkpoint_revision` (the digest from `ollama list`) and `quantization` (from `ollama show qwen3.5:4b`) after
+# `ollama pull qwen3.5:4b` on the desktop.
+# Sampling = the Qwen3.5 recommendation for thinking mode (model card, Qwen3.5-4B); local models never use temperature 0, no seed.
+# The model card gives it weaker tool calling than the 9B (BFCL-V4 50.3 against 66.1): expect more format errors, they are reported.
+name: ollama-qwen3.5-4b-think
+provider: openai_compat
+server: ollama
+model_id: qwen3.5:4b
+base_url: http://localhost:11434
+base_url_env: SCRUTINEER_OLLAMA_URL
+checkpoint: "ollama:qwen3.5:4b"
+checkpoint_revision: null              # TODO digest from `ollama list` after the pull
+quantization: "UNCHECKED: as shipped by Ollama, see `ollama show qwen3.5:4b`"
+context_window: 32768
+max_tokens: 8000
+thinking: true
+sampling: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, presence_penalty: 1.5, repetition_penalty: 1.0}
+timeout_s: 1800
+# --dry-run runtime estimate. BOTH numbers are UNMEASURED guesses: decode 55 tokens/s (3060 memory bandwidth, 3.3 GB of weights, fully
+# on the GPU) and an output multiplier of 1.5 (small thinking models tend to write more than the 9B's measured 1.2).
+est_output_tok_s: 55
+est_prefill_tok_s: 20000
+est_output_multiplier: 1.5

@@ -20,9 +20,9 @@ def make_run(runs: Path, c: Cell, stamp: str = "20261214T100000Z", n: int | None
     return d
 
 
-def test_the_grid_has_25_cells_and_the_filters_work() -> None:
+def test_the_grid_has_35_cells_and_the_filters_work() -> None:
     cells = all_cells()
-    assert len(cells) == 25 and {c.group for c in cells} == {"api", "local"}
+    assert len(cells) == 35 and {c.group for c in cells} == {"api", "local", "home_4b", "home_9b"}
     assert len(select(cells, group="api")) == 10 and len(select(cells, group="local", stage="first")) == 9
     assert [c.setup for c in select(cells, models=["claude-haiku-5-5"])] == ["closed_book", "single", "single_verifier", "single_orchestrator",
                                                                              "single_high_effort"]

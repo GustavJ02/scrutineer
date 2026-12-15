@@ -16,15 +16,17 @@ from __future__ import annotations
 import argparse
 import sys
 
+from scrutineer.config import load_yaml
+from scrutineer.grid import GRID_PATH
 from scrutineer.gridrun import all_cells, limit_threads, run_cells, select
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--group", choices=["api", "local"])
+    ap.add_argument("--group", choices=sorted(load_yaml(GRID_PATH)["groups"]), help="api, local, home_4b, home_9b")
     ap.add_argument("--models", nargs="*")
     ap.add_argument("--setups", nargs="*")
-    ap.add_argument("--stage", help="a pass of the grid: first / second (local) or all (api)")
+    ap.add_argument("--stage", help="a pass of the grid: first / second (local), all (api), core / multi / control (home)")
     ap.add_argument("--parallel", type=int, default=1, help="cells at the same time (each cell has its own concurrency)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--allow-unfrozen", action="store_true")

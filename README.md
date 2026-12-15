@@ -162,6 +162,41 @@ cannot: the model answered the old wording, so those questions are excluded and 
 Runs made before this was added (`trace_schema` < 2, i.e. the early Haiku rehearsals) cannot be rescored. `runs/` is not in
 git: **back it up** (for example `tar czf runs-$(date +%F).tgz runs/` to somewhere outside the repo) after every experiment.
 
+## Home group (Ollama on a consumer GPU)
+`home_4b` and `home_9b` in `configs/grid.yaml` run Qwen3.5-4B and Qwen3.5-9B (Ollama tags `qwen3.5:4b`, `qwen3.5:9b`, thinking on,
+32k context, the model card's thinking-mode sampling) on a machine that can run unattended, e.g. an 8 GB RTX 3060. Same family, so size is
+the only difference; the vLLM/AWQ group (`local`) is untouched and stays for the 27B models. One request at a time
+(`OLLAMA_NUM_PARALLEL=1`), concurrency 1; the orchestrator's specialists queue behind each other, so its wall-clock latency is not
+comparable to the API cells (compare tokens). Passes, in order: `core` (closed_book, single, single_verifier), `multi` (orchestrator),
+`control` (self-consistency).
+
+Server settings (they must be set on the Ollama *server*, not in the shell that runs the experiments). For a systemd service,
+`sudo systemctl edit ollama` and add under `[Service]`, then `sudo systemctl restart ollama`:
+```
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+Environment="OLLAMA_NUM_PARALLEL=1"
+Environment="OLLAMA_KEEP_ALIVE=-1"
+```
+Use the same settings for every home run (the KV-cache type is part of the setup; say so in the report). Then `ollama pull qwen3.5:4b`,
+`ollama list` (digest) and `ollama show qwen3.5:<size>` (quantisation) go into the two model configs (`checkpoint_revision`, `quantization`).
+`ollama ps` should show the model on the GPU (the 9B may stay partly on the CPU on 8 GB; that is the main speed limit).
+
+Smoke test every setup on two dev questions first (no freeze needed; the first questions of the benchmark list are dev):
+```bash
+export SCRUTINEER_OLLAMA_URL=http://localhost:11434
+for m in 4b 9b; do for s in closed_book single single_verifier single_orchestrator single_self_consistency; do
+  CUDA_VISIBLE_DEVICES= python scripts/run_experiment.py configs/experiments/grid_ollama-qwen3.5-${m}-think_${s}.yaml --limit 2 --repeats 1
+done; done
+```
+Check `python scripts/speed_summary.py runs/<run>` for each (output tokens per question, forced step limits, context errors). Then the grid
+(`CUDA_VISIBLE_DEVICES=` keeps the embedding model off the GPU; run it in `tmux`; a re-run skips finished cells):
+```bash
+systemd-inhibit --what=sleep env CUDA_VISIBLE_DEVICES= python scripts/run_grid.py --group home_4b --stage core
+CUDA_VISIBLE_DEVICES= python scripts/run_grid.py --group home_9b --stage core   # then --stage multi, then --stage control
+```
+Hours: `python scripts/grid_plan.py --stage core` (the decode speed of the 9B is measured once, the 4B's is a guess).
+
 ## Timing a model on a machine
 `configs/experiments/speedtest_ollama_qwen3.5-9b_single.yaml` runs 6 dev-split questions (tiers 2-4) through `single` with Ollama's
 `qwen3.5:9b` (Q4_K_M, 6.6 GB, fits an 8 GB card; the grid's AWQ build has 12.4 GB of weights and does not). It needs no freeze (dev only).

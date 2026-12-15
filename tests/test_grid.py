@@ -34,12 +34,34 @@ def test_the_grid_matches_the_target_plan() -> None:
     # local: a first pass with the three cheap setups at 2 repeats, orchestrator and self-consistency as a second pass
     assert local["passes"]["first"] == {"repeats": 2, "setups": ["closed_book", "single", "single_verifier"]}
     assert local["passes"]["second"]["setups"] == ["single_orchestrator", "single_self_consistency"]
-    assert len(CELLS) == 2 * 5 + 3 * 5
+    assert len(CELLS) == 2 * 5 + 3 * 5 + 2 * 5  # api, local (vLLM) and the two home models
     assert all(c["statuses"] == ["verified"] for c in CELLS.values())  # drafts can never run in the grid
     for c in CELLS.values():
-        assert c["repeats"] == (3 if c["model"].startswith("claude") else 2), c["name"]
-        assert c["stage"] == ("all" if c["model"].startswith("claude") else ("first" if c["setup"] in
-                              ("closed_book", "single", "single_verifier") else "second")), c["name"]
+        home = c["model"].startswith("ollama")
+        assert c["repeats"] == (3 if c["model"].startswith("claude") else 1 if home else 2), c["name"]
+        if home:
+            assert c["stage"] == {"single_orchestrator": "multi", "single_self_consistency": "control"}.get(c["setup"], "core"), c["name"]
+        else:
+            assert c["stage"] == ("all" if c["model"].startswith("claude") else ("first" if c["setup"] in
+                                  ("closed_book", "single", "single_verifier") else "second")), c["name"]
+
+
+def test_the_home_groups_run_the_two_small_qwen_sizes_through_ollama_one_request_at_a_time() -> None:
+    from scrutineer.gridrun import all_cells, select
+
+    small, big = GRID["groups"]["home_4b"], GRID["groups"]["home_9b"]
+    assert small["models"] == ["ollama-qwen3.5-4b-think"] and big["models"] == ["ollama-qwen3.5-9b-think"]
+    for g in (small, big):
+        assert g["concurrency"] == 1 and g["budget_usd"] is None
+        assert [(k, v["setups"]) for k, v in g["passes"].items()] == [
+            ("core", ["closed_book", "single", "single_verifier"]), ("multi", ["single_orchestrator"]),
+            ("control", ["single_self_consistency"])]  # cheap setups first, the compute control last
+    a, b = (ModelConfig(**load_named("models", n)) for n in (small["models"][0], big["models"][0]))
+    assert a.server == b.server == "ollama" and a.thinking is True and b.thinking is True  # same server, thinking on in both
+    assert a.sampling == b.sampling and a.context_window == b.context_window == 32768  # recommended sampling, same window
+    assert a.model_id == "qwen3.5:4b" and b.model_id == "qwen3.5:9b" and a.checkpoint and b.checkpoint
+    assert all(c.group.startswith("home_") for c in select(all_cells(), stage="core") if "ollama" in c.model)
+    assert len(select(all_cells(), group="home_4b")) == 5 and len(select(all_cells(), group="home_9b", stage="multi")) == 1
 
 
 def test_both_qwen_sizes_use_the_same_pinned_4bit_awq_build_method() -> None:
@@ -162,7 +184,8 @@ def test_grid_plan_totals_a_pass_from_the_same_estimator_as_dry_run(monkeypatch:
     assert t["stage"] == "first" and t["cells"] == 9 and t["runs"] == 9 * 10 * 2 and t["missing"] == 0
     assert t["hours"] == pytest.approx(sum(c["estimate"]["single_stream_hours"] for c in cells)) and t["cost_usd"] == 0.0
     cells_all, totals_all = plan()
-    assert len(cells_all) == 25 and {(t["local"], t["stage"]) for t in totals_all} == {(False, "all"), (True, "first"), (True, "second")}
+    assert len(cells_all) == 35 and {(t["local"], t["stage"]) for t in totals_all} == {(False, "all"), (True, "first"), (True, "second"), (True, "core"),
+                                                                                  (True, "multi"), (True, "control")}
     api = next(t for t in totals_all if not t["local"])
     assert api["cost_usd"] == pytest.approx(sum(c["estimate"]["cost_usd"] for c in cells_all if not c["local"])) and api["runs"] == 10 * 10 * 3
 
