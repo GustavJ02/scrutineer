@@ -198,7 +198,7 @@ done
 ```
 (4B: 2 repeats; 9B: 1 repeat; about 5 + 3 + 10 + 6 + 4 hours single-stream, in that order, so the most useful tables finish first.)
 
-Hours: `python scripts/grid_plan.py --stage core` (the decode speed of the 9B is measured once, the 4B's is a guess).
+Hours: `python scripts/grid_plan.py --stage core` (decode speeds of both models are measured on the desktop; the output-token multiplier of the 4B is still a guess).
 
 ## Timing a model on a machine
 `configs/experiments/speedtest_ollama_qwen3.5-9b_single.yaml` runs 6 dev-split questions (tiers 2-4) through `single` with Ollama's
