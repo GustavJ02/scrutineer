@@ -1,7 +1,6 @@
 # Qwen3.5-4B as shipped by Ollama (tag qwen3.5:4b, about 3.3 GB), thinking on: the small model of the HOME group of the grid
 # (RTX 3060 8 GB desktop). Fits the GPU completely. Same family as the 9B (ollama-qwen3.5-9b-think), so size is the only difference.
-# NOT PINNED YET: fill in `checkpoint_revision` (the digest from `ollama list`) and `quantization` (from `ollama show qwen3.5:4b`) after
-# `ollama pull qwen3.5:4b` on the desktop.
+# Pinned 2026-12-15 on the desktop: digest from `ollama list`, quantisation from `ollama show` (Q4_K_M, both sizes).
 # Sampling = the Qwen3.5 recommendation for thinking mode (model card, Qwen3.5-4B); local models never use temperature 0, no seed.
 # The model card gives it weaker tool calling than the 9B (BFCL-V4 50.3 against 66.1): expect more format errors, they are reported.
 name: ollama-qwen3.5-4b-think
@@ -11,8 +10,8 @@ model_id: qwen3.5:4b
 base_url: http://localhost:11434
 base_url_env: SCRUTINEER_OLLAMA_URL
 checkpoint: "ollama:qwen3.5:4b"
-checkpoint_revision: null              # TODO digest from `ollama list` after the pull
-quantization: "UNCHECKED: as shipped by Ollama, see `ollama show qwen3.5:4b`"
+checkpoint_revision: "d8b0f5e9760c"    # digest from `ollama list` on the desktop, 2026-12-15
+quantization: "Q4_K_M (GGUF, as shipped by Ollama; `ollama show` 2026-12-15)"
 context_window: 32768
 max_tokens: 8000
 thinking: true

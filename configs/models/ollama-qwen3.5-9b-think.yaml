@@ -1,8 +1,7 @@
 # Qwen3.5-9B as shipped by Ollama (tag qwen3.5:9b, 6.6 GB), thinking on, for the HOME group of the grid (RTX 3060 8 GB desktop that
 # can run unattended for days). Not the AWQ build of the vLLM group: that one has 12.4 GB of weights and does not fit an 8 GB card.
 # Same model family and publisher chain as the 4B (qwen3.5:4b), so within the home group the size is the only thing that changes.
-# NOT PINNED YET: fill in `checkpoint_revision` (the digest from `ollama list`) and `quantization` (from `ollama show qwen3.5:9b`) once
-# checked on the desktop; the desktop's 9B digest on 2026-12-15 was 56671c2ab938 and the laptop's differed (the tag was re-published).
+# Pinned 2026-12-15 on the desktop: digest from `ollama list`, quantisation from `ollama show` (Q4_K_M, both sizes).
 # Sampling = the Qwen3.5 recommendation for thinking mode (model card); local models never use temperature 0 and no seed is sent.
 name: ollama-qwen3.5-9b-think
 provider: openai_compat
@@ -11,8 +10,8 @@ model_id: qwen3.5:9b
 base_url: http://localhost:11434      # Ollama's native API root; $SCRUTINEER_OLLAMA_URL overrides it
 base_url_env: SCRUTINEER_OLLAMA_URL
 checkpoint: "ollama:qwen3.5:9b"
-checkpoint_revision: "56671c2ab938"    # digest on the desktop, 2026-12-15 (12 characters as `ollama list` prints it)
-quantization: "UNCHECKED: as shipped by Ollama, see `ollama show qwen3.5:9b`"
+checkpoint_revision: "56671c2ab938"    # digest from `ollama list` on the desktop, 2026-12-15
+quantization: "Q4_K_M (GGUF, as shipped by Ollama; `ollama show` 2026-12-15)"
 context_window: 32768                 # sent as num_ctx; prompt + max_tokens is checked against it before every call
 max_tokens: 8000
 thinking: true
