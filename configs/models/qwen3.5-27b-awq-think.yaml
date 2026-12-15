@@ -25,4 +25,5 @@ timeout_s: 1800
 # (tokens/s from the first smoke run). The output multiplier scales the Haiku-measured output tokens (thinking models write more).
 est_output_tok_s: 55
 est_prefill_tok_s: 2500
-est_output_multiplier: 2.0
+est_output_multiplier: 1.2                # MEASURED once: Qwen3.5-9B (Ollama Q4_K_M, thinking on) wrote 1.21x Haiku's output tokens on 6 dev
+                                          # questions (1.02x without the one that hit the step limit). Assumed the same for the 27B (unmeasured).

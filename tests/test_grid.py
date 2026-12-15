@@ -148,7 +148,7 @@ def test_dry_run_prints_the_plan_and_the_estimate_without_calling_anything(monke
         assert "prompt freeze:" in text and "7 of these questions are test split" in text
     run_experiment(CONFIGS / "experiments" / "grid_qwen3.5-27b-awq-think_single_self_consistency.yaml", dry_run=True)
     text = capsys.readouterr().out
-    assert "runtime" in text and "peak simultaneous API calls ~ 6" in text and "UNMEASURED multiplier of 2.0" in text
+    assert "runtime" in text and "peak simultaneous API calls ~ 6" in text and "UNMEASURED multiplier of 1.2" in text
     assert "a proxy for this model" in text  # the local models have no profile of their own: the default model's is used
 
 
